@@ -21,7 +21,7 @@ function renglon(r, n, { puedeEditar, volver }){
     ? `<div class="gt-txt"><a class="gt-orden" href="${esc(urlAbrir(r.orden, volver))}">${esc(textoDeOrden(r.orden))}</a></div>`
     : editable(puedeEditar, `data-id="${esc(r.id)}"`, r.texto, r.tipo === 'nota' ? 'Nota…' : 'Escribí la tarea…');
   const ctl = !puedeEditar ? '' :
-    `<td class="gt-ctl">` + btn('mover-arriba', r.id, '▲', 'Subir') + btn('mover-abajo', r.id, '▼', 'Bajar') +
+    `<td class="gt-ctl"><span class="gt-agarre" draggable="true" title="Arrastrar para cambiar prioridad" aria-hidden="true">⠿</span>` + btn('mover-arriba', r.id, '▲', 'Subir') + btn('mover-abajo', r.id, '▼', 'Bajar') +
     (r.tipo === 'tarea' ? btn('hecha', r.id, '✓', 'Marcar hecha') : '') +
     (r.tipo !== 'orden' ? btn('tipo', r.id, r.tipo === 'nota' ? '☐' : '¶', r.tipo === 'nota' ? 'Pasar a tarea' : 'Pasar a nota') : '') +
     btn('quitar', r.id, '✕', r.tipo === 'orden' ? 'Ocultar de la guía' : 'Quitar') + `</td>`;

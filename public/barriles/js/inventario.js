@@ -34,6 +34,18 @@ function normEstado(e) {
   return s;
 }
 
+// Conciliar sin cambiar ni inventar estados históricos.
+function resumenEstadosInv(filas) {
+  const cnt = { LLENO: 0, VACIO: 0, MERMO: 0, SIN_ESTADO: 0, OTRO: 0 };
+  for (const r of filas || []) {
+    const e = normEstado(r.estado);
+    if (ESTADOS_INV.includes(e)) cnt[e]++;
+    else cnt[e ? 'OTRO' : 'SIN_ESTADO']++;
+  }
+  return cnt;
+}
+globalThis.resumenEstadosInv = resumenEstadosInv;
+
 // "2026-09-16" -> "16/9"
 function fechaDM(iso) {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(txt(iso));
