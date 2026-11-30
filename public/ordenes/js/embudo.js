@@ -34,7 +34,7 @@ export function reanclarEmbudo(raiz){
  *  cfg = { clase: 'casillas'|'texto'|'fechas', titulo, opciones: [{val, txt}],
  *          elegidos: [val], valor, desde, hasta, alCambiar(cambio) } */
 export function alternarEmbudo(boton, cfg){
-  const mismo = _panel && _panel.emb === boton.dataset.emb;
+  window.CIWColumnas?.cerrar();const mismo = _panel && _panel.emb === boton.dataset.emb;
   cerrarEmbudo();
   if (mismo) return;
   const el = document.createElement('div');
@@ -44,7 +44,13 @@ export function alternarEmbudo(boton, cfg){
   document.body.appendChild(el);
   _panel = { el, emb: boton.dataset.emb, boton };
   boton.setAttribute('aria-expanded', 'true');
-  ({ casillas: _casillas, texto: _texto, fechas: _fechas })[cfg.clase](el, cfg);
+  const titulo=document.createElement('strong');titulo.textContent=cfg.titulo;
+  const contenido=document.createElement('div');
+  ({ casillas: _casillas, texto: _texto, fechas: _fechas })[cfg.clase](contenido, cfg);
+  el.append(titulo);
+  if(cfg.onSort){const orden=document.createElement('div');orden.className='ciw-filtro-orden';for(const [dir,txt] of [[1,'↑ Orden ascendente'],[-1,'↓ Orden descendente']]){const b=document.createElement('button');b.type='button';b.textContent=txt;b.onclick=()=>{cerrarEmbudo();cfg.onSort(dir);};orden.append(b);}el.append(orden);}
+  el.append(contenido);
+  if(cfg.alElegir){const lista=document.createElement('div');lista.className='ord-emb-adicional';_casillas(lista,{...cfg,alCambiar:cfg.alElegir});el.append(lista);}
   _ubicar();
   el.querySelector('input')?.focus();
 }
@@ -62,42 +68,21 @@ function _ubicar(){
 }
 
 function _casillas(el, cfg){
-  const elegidos = new Set(cfg.elegidos || []);
   const todos = cfg.opciones.map(o => o.val);
-  el.innerHTML =
-    `<input type="search" class="ord-emb-busca" placeholder="Buscar" aria-label="Buscar en ${esc(cfg.titulo)}" autocomplete="off">` +
-    `<label class="ord-emb-opt ord-emb-todas"><input type="checkbox" data-todas> Todas</label>` +
-    `<div class="ord-emb-lista">` +
-    cfg.opciones.map(o => `<label class="ord-emb-opt" data-txt="${esc(String(o.txt).toLowerCase())}">` +
-      `<input type="checkbox" value="${esc(o.val)}"> ${esc(o.txt)}</label>`).join('') +
-    (cfg.opciones.length ? '' : `<p class="ord-emb-nada">No hay valores en esta lista.</p>`) +
-    `</div>`;
-  const cajas = [...el.querySelectorAll('.ord-emb-lista input')];
-  const todas = el.querySelector('[data-todas]');
-  const marcar = () => {
-    // Sin nada elegido = sin filtro: todas tildadas.
-    cajas.forEach(c => { c.checked = !elegidos.size || elegidos.has(c.value); });
-    todas.checked = !elegidos.size;
-  };
-  const avisar = () => {
-    // Elegir todas es lo mismo que no filtrar.
-    if (todos.length && todos.every(v => elegidos.has(v))) elegidos.clear();
-    marcar();
-    cfg.alCambiar([...elegidos]);
-  };
+  const elegidos = new Set(cfg.elegidos?.length?cfg.elegidos:todos);
+  el.innerHTML = `<input type="search" class="ord-emb-busca" placeholder="Buscar valores…" aria-label="Buscar en ${esc(cfg.titulo)}" autocomplete="off">`+
+    `<label class="ord-emb-opt ord-emb-todas"><input type="checkbox" data-todas> Seleccionar todos los resultados</label><div class="ord-emb-lista">`+
+    cfg.opciones.map(o=>`<label class="ord-emb-opt" data-txt="${esc(String(o.txt).toLowerCase())}"><input type="checkbox" value="${esc(o.val)}"> ${esc(o.txt)}</label>`).join('')+
+    `</div><div class="ciw-filtro-acciones"><button type="button" data-quitar>Quitar filtro</button><button type="button" data-cancelar>Cancelar</button><button type="button" data-aplicar>Aplicar</button></div>`;
+  const cajas=[...el.querySelectorAll('.ord-emb-lista input')],todas=el.querySelector('[data-todas]'),aplicar=el.querySelector('[data-aplicar]');
+  const visibles=()=>cajas.filter(c=>!c.parentElement.hidden);
+  const marcar=()=>{cajas.forEach(c=>c.checked=elegidos.has(c.value));const v=visibles(),n=v.filter(c=>c.checked).length;todas.checked=v.length>0&&n===v.length;todas.indeterminate=n>0&&n<v.length;aplicar.disabled=!elegidos.size&&todos.length>0;};
+  todas.onchange=()=>{visibles().forEach(c=>todas.checked?elegidos.add(c.value):elegidos.delete(c.value));marcar();};
+  cajas.forEach(c=>c.onchange=()=>{c.checked?elegidos.add(c.value):elegidos.delete(c.value);marcar();});
+  el.querySelector('.ord-emb-busca').oninput=e=>{const t=e.target.value.trim().toLowerCase();cajas.forEach(c=>c.parentElement.hidden=!!t&&!c.parentElement.dataset.txt.includes(t));marcar();};
+  aplicar.onclick=()=>{cerrarEmbudo();cfg.alCambiar(todos.every(v=>elegidos.has(v))?[]:[...elegidos]);};
+  el.querySelector('[data-quitar]').onclick=()=>{cerrarEmbudo();cfg.alCambiar([]);};el.querySelector('[data-cancelar]').onclick=cerrarEmbudo;
   marcar();
-  // "Todas" vuelve a sin filtro (destildarla no deja la lista vacía).
-  todas.addEventListener('change', () => { elegidos.clear(); avisar(); });
-  cajas.forEach(c => c.addEventListener('change', () => {
-    if (!elegidos.size) todos.forEach(v => elegidos.add(v));   // de "todas" a "todas menos esta"
-    if (c.checked) elegidos.add(c.value); else elegidos.delete(c.value);
-    if (!elegidos.size) elegidos.add(c.value);   // nunca cero: queda la última
-    avisar();
-  }));
-  el.querySelector('.ord-emb-busca').addEventListener('input', e => {
-    const t = e.target.value.trim().toLowerCase();
-    el.querySelectorAll('.ord-emb-lista .ord-emb-opt').forEach(l => { l.hidden = !!t && !l.dataset.txt.includes(t); });
-  });
 }
 
 function _texto(el, cfg){

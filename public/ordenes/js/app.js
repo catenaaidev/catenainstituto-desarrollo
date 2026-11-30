@@ -199,9 +199,9 @@ function textoTipo(clave, conMod){
 
 function cfgEmbudo(col){
   const k = col.emb.k;
-  const base = { clase: col.emb.clase, titulo: col.tit };
-  if (k === 'n') return { ...base, valor: _estado.n, alCambiar: v => cambiarFiltro({ n: v }) };
-  if (k === 'fecha') return { ...base, desde: _estado.desde, hasta: _estado.hasta, alCambiar: c => cambiarFiltro(c) };
+  const base = { clase: col.emb.clase, titulo: col.tit, onSort:dir=>cambiarFiltro({orden:col.orden+'-'+(dir===1?'asc':'desc')}) };
+  if (k === 'n') return { ...base, valor: _estado.n, alCambiar: v => cambiarFiltro({ n: v }), opciones:opcionesDe(deLaVista(),'numeros').map(v=>({val:v,txt:v})),elegidos:lista(_estado.numeros),alElegir:xs=>cambiarFiltro({numeros:unirLista(xs),n:''}) };
+  if (k === 'fecha') return { ...base, desde: _estado.desde, hasta: _estado.hasta, alCambiar: c => cambiarFiltro(c),opciones:opcionesDe(deLaVista(),'fechas').map(v=>({val:v,txt:fmtFecha(v)})),elegidos:lista(_estado.fechas),alElegir:xs=>cambiarFiltro({fechas:unirLista(xs),desde:'',hasta:''}) };
   const deVista = deLaVista();
   const conMod = conEtiquetaModulo(deVista, modulosConRol());
   // Los valores de la lista, y los elegidos aunque ya no aparezcan.
@@ -212,7 +212,7 @@ function cfgEmbudo(col){
   return { ...base, opciones, elegidos: lista(_estado[k]), alCambiar: xs => cambiarFiltro({ [k]: unirLista(xs) }) };
 }
 
-const filtroActivo = k => k === 'fecha' ? !!(_estado.desde || _estado.hasta) : !!_estado[k];
+const filtroActivo = k => k === 'fecha' ? !!(_estado.desde || _estado.hasta || _estado.fechas) : k==='n'?!!(_estado.n||_estado.numeros):!!_estado[k];
 
 function encabezado(v){
   const [ordCol, ordDir] = (_estado.orden || '').split('-');

@@ -321,7 +321,7 @@ function initFiltrosLotes(){
     /* Perezoso, como en Analisis: con un embudo en cada columna, armar todas
      * las listas de entrada son miles de casillas para paneles que casi nadie
      * abre. Cada uno arma la suya (y se pone al dia) al abrirse. */
-    perezoso:true,
+    perezoso:true, onSort:dir=>{sortLotes.key=d.col;sortLotes.dir=dir;_gf('orden',sortLotes);renderLotes();},
   }));
   /* El mapa se arma desde los descriptores y no cruzando CAMPOS_FLT_LOTES con
      _instLotes por indice: los descriptores ya llevan campo y col, asi que hay

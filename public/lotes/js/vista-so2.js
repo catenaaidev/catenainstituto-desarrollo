@@ -8,6 +8,7 @@ import { montarVirtual, soltarVirtual } from './tabla-virtual.js';
 import { anchoDeTexto } from './anchos-cols.js';
 import { pasaMulti, opcionesValores,
          initFiltrosMulti, limpiarFiltrosMulti, setF } from './tabla.js';
+import { abrirFiltroColumna, compararColumna } from '../../shared/filtros-tablas.js?v=3';
 import { fmtFecha } from './fechas.js';
 import { calcCorreccionSO2 } from './so2-calculo.js';
 import { techoSo2OT, problemaObjetivoSo2 } from './criterios.js';
@@ -24,6 +25,9 @@ let _descSo2 = [], _instSo2 = [];
 const _FS = typeof window !== 'undefined' && window.CIWFiltros;
 const _lf = (k, d) => _FS ? _FS.leer('lotes:so2:' + k, d) : d;
 const _gf = (k, v) => { if (_FS) _FS.guardar('lotes:so2:' + k, v); };
+const _so2Cab=new Map(Object.entries(_lf('columnas',{})||{}).map(([k,v])=>[k,new Set(Array.isArray(v)?v:[])]));
+let _so2Orden=_lf('orden',null);
+const _guardarSo2Cab=()=>_gf('columnas',Object.fromEntries([..._so2Cab].map(([k,v])=>[k,[...v]])));
 let _so2FiltBusca = (v => typeof v === 'string' ? v : '')(_lf('busca', ''));
 /* La bitacora es una tabla virtual (tabla-virtual.js): con los dos años son
  * ~2.200 correcciones, y dibujarlas todas eran 24.000 nodos que la pagina
@@ -206,7 +210,7 @@ export function renderCorrecciones(){
     }
   }
   $('btnSo2LimpiarFlt').addEventListener('click', () => {
-    _so2FiltBusca = '';
+    _so2FiltBusca = '';_so2Cab.clear();_guardarSo2Cab();
     if (_FS) _FS.borrar('lotes:so2:');
     limpiarFiltrosMulti(_descSo2, 'so2BuscaBit', _instSo2, _so2RepintarBitacora);
   });
@@ -381,7 +385,7 @@ function _renderBitacoraSO2(loteMap){
   if (!tbody) return;
 
   /* recolectar filas con correccion */
-  let rows = _so2FilasConCorreccion();
+  const universo = _so2FilasConCorreccion();let rows=universo;
 
   /* filtros */
   _loteMapFiltro = loteMap;
@@ -442,6 +446,10 @@ function _renderBitacoraSO2(loteMap){
   const tdHtml = x => `<td${x.cls ? ` class="${x.cls}"` : ''}>${x.html}</td>`;
 
   const tabla = $('so2Bitacora');
+  const valor=(a,k)=>{const c=a.correccion||{};const v={lote:a.lote,variedad:loteMap.get(String(a.lote??''))?.variedad,fecha:c.fecha||a.fecha_analisis,so2_actual:c.so2_libre_actual,so2_deseado:c.so2_deseado,diferencia:c.diferencia,mbk:c.mbk_a_agregar,ml:c.ml_exactos,ot_n:c.ot_n}[k];return String(v??'').trim();};
+  rows=rows.filter(a=>[..._so2Cab].every(([k,sel])=>sel.has(valor(a,k))));
+  if(_so2Orden?.k)rows=[...rows].sort((a,b)=>compararColumna(valor(a,_so2Orden.k),valor(b,_so2Orden.k),_so2Orden.dir));
+  tabla.querySelectorAll('th[data-k]').forEach(th=>{const k=th.dataset.k;let b=th.querySelector('.ciw-filtro-col');if(!b){b=document.createElement('button');b.type='button';b.className='ciw-filtro-col';b.dataset.columna=th.textContent.trim();b.setAttribute('aria-haspopup','dialog');b.setAttribute('aria-expanded','false');th.append(b);}b.title='Filtrar '+b.dataset.columna;b.setAttribute('aria-label',b.title);b.classList.toggle('ciw-filtro-activo',_so2Cab.has(k));b.dataset.orden=_so2Orden?.k===k?(_so2Orden.dir===1?'asc':'desc'):'';b.onclick=e=>{e.preventDefault();e.stopPropagation();const opciones=[...new Set(universo.map(a=>valor(a,k)))].sort((a,b)=>compararColumna(a,b));abrirFiltroColumna(b,{label:b.dataset.columna,opciones,seleccion:_so2Cab.get(k),onSort:dir=>{_so2Orden={k,dir};_gf('orden',_so2Orden);_so2RepintarBitacora();},onApply:sel=>{if(sel===null)_so2Cab.delete(k);else _so2Cab.set(k,sel);_guardarSo2Cab();_so2RepintarBitacora();}});};});
   if (countEl) countEl.textContent = rows.length + (rows.length !== 1 ? ' correcciones' : ' corrección');
 
   if (!rows.length){

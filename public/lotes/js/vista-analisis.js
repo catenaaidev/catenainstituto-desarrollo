@@ -527,7 +527,7 @@ function initFiltrosAn(){
    * innerHTML, y el clic del embudo se atiende por delegacion. */
   _instAn = _descAn.map(d => crearFiltroMulti({
     label:d.label, opciones:d.opciones, set:d.set, onChange:renderAnalisis,
-    anclado:true, perezoso:true,
+    anclado:true, perezoso:true, onSort:dir=>{sortAnalisis.key=d.col;sortAnalisis.dir=dir;_gf('orden',sortAnalisis);renderAnalisis();},
   }));
 
   fltPorColAn.clear();
