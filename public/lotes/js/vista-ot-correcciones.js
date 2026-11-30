@@ -22,7 +22,7 @@ import { aplicarCorreccion } from './so2-bitacora.js';
 import { UNIDADES, cantidadTexto } from './agregados.js';
 import { calcCorreccionSO2, ultimoSo2Ph } from './so2-calculo.js';
 import { techoSo2OT, problemaObjetivoSo2 } from './criterios.js';
-import { panelDeOT, registradasDeOT, registrarTH2, litrosDeTanque, tanquePropuesto,
+import { panelDeOT, registradasDeOT, registrarTH2, litrosDeTanque, tanqueConfirmacionOT,
          correccionDeOT } from './ot-correcciones.js';
 import { PADRON_INICIAL } from './vasijas-padron.js';
 import { fmtFecha, hoyLocalISO } from './fechas.js';
@@ -49,9 +49,13 @@ export function renderCorreccionesOT(cont, ot, otViva){
   const tarjetas = lotes.map(l => {
     const lo = loteMap.get(l.lote);
     const { so2 } = ultimoSo2Ph(DATOS().analisis, l.lote);
-    const litros = (l.extra || l.con_extras) && l.litros_previstos != null ? l.litros_previstos : (lo && lo.litros_actuales != null ? lo.litros_actuales : (l.litros_previstos ?? ''));
     // Barricas/T50 extra: sin tanque (no se mide por cm), solo los litros.
-    const tanque = l.barricas ? '' : tanquePropuesto(_padron(), lo, ot, l.vasija);
+    const tanque = tanqueConfirmacionOT(_padron(), lo, ot, l);
+    const tanqueActual = tanqueConfirmacionOT(_padron(), lo, {}, {});
+    // Si la OT indica otro tanque, no usar los litros de la vasija anterior.
+    // El operario mide los cm o confirma manualmente los litros reales.
+    const litros = tanque && tanque !== tanqueActual ? '' :
+      (l.extra || l.con_extras) && l.litros_previstos != null ? l.litros_previstos : (lo && lo.litros_actuales != null ? lo.litros_actuales : (l.litros_previstos ?? ''));
     const uni = UNIDADES.map(u => `<option${u === 'g' ? ' selected' : ''}>${esc(u)}</option>`).join('');
     return `<section class="otx-lote" data-lote="${escA(l.lote)}">
   <div class="otx-tit"><b>${esc(l.lote)}</b> ${esc(l.id_texto || '')}${l.vasija ? ' · ' + esc(l.vasija) : ''}</div>
@@ -94,6 +98,10 @@ export function renderCorreccionesOT(cont, ot, otViva){
     if (!sec) return;
     // Tanque o cm recalculan los litros; escribir los litros a mano no se pisa.
     const k = e.target.dataset.k;
+    if (k === 'tanque'){
+      sec.querySelector('[data-k="litros"]').value = '';
+      sec.querySelector('[data-k="cm"]').value = '';
+    }
     if (k === 'tanque' || k === 'cm') _pintarTanque(sec, true);
     _pintarResultado(sec);
   });

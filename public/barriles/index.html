@@ -2444,8 +2444,8 @@ function progTableroDibujar() {
   $('tabFecha').textContent = f.charAt(0).toUpperCase() + f.slice(1);
 
   const inv = estado.inventario || [];
-  const cnt = {}; const lotes = new Set();
-  for (const r of inv) { cnt[r.estado] = (cnt[r.estado] || 0) + 1; if (r.lote) lotes.add(r.lote); }
+  const cnt = resumenEstadosInv(inv); const lotes = new Set();
+  for (const r of inv) { if (r.lote) lotes.add(r.lote); }
   const mes = hoyISO().slice(0, 7);
   const ordenesMes = (estado.escaneos || []).filter(o => escMesDe(o) === mes).length;
   // "Llenas sin ubicar" y "Lotes fragmentados" (Reportes) no van acá: el mapa de la
@@ -2462,6 +2462,8 @@ function progTableroDibujar() {
     cifra('inventario', inv.length, 'Vasijas', `${lotes.size} lotes distintos`),
     cifra('inventario', cnt['LLENO'] || 0, 'Llenas', `${cnt['MERMO'] || 0} mermadas`),
     cifra('inventario', cnt['VACIO'] || 0, 'Vacías', ''),
+    ...(cnt.SIN_ESTADO ? [cifra('inventario', cnt.SIN_ESTADO, 'Sin estado', 'Revisar inventario')] : []),
+    ...(cnt.OTRO ? [cifra('inventario', cnt.OTRO, 'Otro estado', 'Revisar inventario')] : []),
     cifra('registro', ordenesMes, 'Órdenes este mes', 'llenado y vaciado'),
   ].join('');
   const nivel = n => n ? 'tab-alerta' : 'tab-ok';
@@ -3463,14 +3465,16 @@ function dibujarResumenInv() {
   $('tarjetaResumenInv').style.display = '';
   dibujarTandasAltas();
 
-  const cnt = {}; const lotes = new Set();
-  for (const r of estado.inventario) { cnt[r.estado] = (cnt[r.estado] || 0) + 1; if (r.lote) lotes.add(r.lote); }
+  const cnt = resumenEstadosInv(estado.inventario); const lotes = new Set();
+  for (const r of estado.inventario) { if (r.lote) lotes.add(r.lote); }
   const conCartel = estado.inventario.filter(r => hayCartel(r.num)).length;
   $('statsInv').innerHTML = [
     `<div class="stat"><div class="valor">${estado.inventario.length}</div><div class="desc">Vasijas</div></div>`,
     `<div class="stat"><div class="valor">${cnt['LLENO'] || 0}</div><div class="desc">Llenas</div></div>`,
     `<div class="stat"><div class="valor">${cnt['VACIO'] || 0}</div><div class="desc">Vacías</div></div>`,
     `<div class="stat"><div class="valor">${cnt['MERMO'] || 0}</div><div class="desc">Mermadas</div></div>`,
+    ...(cnt.SIN_ESTADO ? [`<div class="stat"><div class="valor">${cnt.SIN_ESTADO}</div><div class="desc">Sin estado</div></div>`] : []),
+    ...(cnt.OTRO ? [`<div class="stat"><div class="valor">${cnt.OTRO}</div><div class="desc">Otro estado</div></div>`] : []),
     `<div class="stat"><div class="valor">${lotes.size}</div><div class="desc">Lotes</div></div>`,
     `<div class="stat"><div class="valor" style="color:#b3261e;">${conCartel}</div><div class="desc">Para revisar</div></div>`,
   ].join('');
@@ -6949,9 +6953,8 @@ function hojasExportTodo(est, ixInv, filasInv) {
   const agregar = (nombre, filas, cols) => { if (filas.length > 1) hojas.push({ nombre, filas, cols }); };
 
   // --- Resumen: lo mismo que los contadores de la pantalla, más el mapa ---
-  const cnt = {}; const lotes = new Set();
+  const cnt = resumenEstadosInv(inventario); const lotes = new Set();
   for (const r of inventario) {
-    cnt[r.estado] = (cnt[r.estado] || 0) + 1;
     if (r.lote) lotes.add(r.lote);
   }
   const ocupadas = boxes.reduce((n, b) =>
@@ -6968,6 +6971,8 @@ function hojasExportTodo(est, ixInv, filasInv) {
     ['Llenas', cnt['LLENO'] || 0],
     ['Vacías', cnt['VACIO'] || 0],
     ['Mermadas', cnt['MERMO'] || 0],
+    ['Sin estado', cnt.SIN_ESTADO],
+    ['Otro estado', cnt.OTRO],
     ['Lotes distintos', lotes.size],
     ['Tanques de 50 L', inventario.filter(r => String(r.cap) === '50').length],
     ['Vasijas con cartel de revisión', conCartel.size],

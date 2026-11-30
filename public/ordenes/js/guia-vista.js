@@ -29,6 +29,7 @@ const nuevoId = () => 'r_' + Date.now().toString(36) + Math.random().toString(36
 export function montarGuia(cuerpo, { volver }){
   // Quién tildó: el nombre del perfil (window.CIW lo pone el Worker en servirOrdenes).
   const quien = (window.CIW && (window.CIW.nombre || window.CIW.email)) || '';
+  let arrastre = null;
   let _foco = null;   // data-id del renglón recién agregado, para ponerle el cursor
 
   // guardar-ot.js (de Lotes) abre su diálogo "Imprimir y guardar" con estas dos.
@@ -88,7 +89,7 @@ export function montarGuia(cuerpo, { volver }){
     const { guia, ordenes, puedeEditar } = sync.estado();
     if (!guia) return;
     const tipeando = $h.contains(document.activeElement) && document.activeElement.isContentEditable;
-    if (!tipeando){
+    if (!tipeando && !arrastre){
       const d = new Date();
       const fechaTxt = String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0') + '/' + d.getFullYear();
       $h.innerHTML = hojaGuia(guia, ordenes, { fechaTxt, anio: String(d.getFullYear()), puedeEditar, volver, numero: _numero });
@@ -137,6 +138,42 @@ export function montarGuia(cuerpo, { volver }){
     if (acc === 'hecha') return sync.ejecutar({ op: 'hecha', id, ahora: new Date().toISOString(), por: quien });
     if (['tipo', 'quitar', 'mostrar', 'deshacer'].includes(acc)) return sync.ejecutar({ op: acc, id });
   });
+
+  // El agarre no interfiere con los links ni los textos editables. Las flechas
+  // siguen disponibles con teclado y en pantallas táctiles.
+  const limpiarMarca = () => vista.querySelectorAll('.gt-antes,.gt-despues').forEach(r => r.classList.remove('gt-antes','gt-despues'));
+  const terminarArrastre = () => { arrastre = null; limpiarMarca(); pintar(); };
+  const destinoArrastre = e => {
+    const r = e.target.closest?.('.gt-r[data-id]');
+    if (!arrastre || !r || r.dataset.id === arrastre || !$h.contains(r)) return null;
+    const rect = r.getBoundingClientRect();
+    return { r, posicion: e.clientY < rect.top + rect.height / 2 ? 'antes' : 'despues' };
+  };
+  vista.addEventListener('dragstart', e => {
+    const agarre = e.target.closest?.('.gt-agarre');
+    if (!agarre || !sync.estado().puedeEditar || !e.dataTransfer) return;
+    arrastre = agarre.closest('.gt-r').dataset.id;
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', arrastre);
+    if (document.activeElement?.isContentEditable && vista.contains(document.activeElement)) document.activeElement.blur();
+  });
+  vista.addEventListener('dragover', e => {
+    limpiarMarca();
+    const d = destinoArrastre(e);
+    if (!d || !sync.estado().puedeEditar) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+    d.r.classList.add('gt-' + d.posicion);
+  });
+  vista.addEventListener('drop', e => {
+    const d = destinoArrastre(e);
+    if (!d || !sync.estado().puedeEditar) return;
+    e.preventDefault();
+    const id = arrastre;
+    arrastre = null; limpiarMarca();
+    sync.ejecutar({ op: 'mover-a', id, destino: d.r.dataset.id, posicion: d.posicion });
+  });
+  vista.addEventListener('dragend', terminarArrastre);
 
   // Texto de un renglón y firmas: se aplica al tipear (sin repintar la hoja) y se guarda con demora.
   vista.addEventListener('input', e => {

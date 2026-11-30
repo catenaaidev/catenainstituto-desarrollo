@@ -79,6 +79,19 @@ function mover(g, id, delta, modulosVisibles){
   return { ...g, renglones };
 }
 
+// Arrastre relativo a un renglón, no a un índice que puede cambiar en un 409.
+function moverA(g, op, modulosVisibles){
+  const visibles = modulosVisibles ? new Set(modulosVisibles) : null;
+  const permitido = r => r && !r.oculta && !(r.tipo === 'orden' && visibles && !visibles.has(moduloDeRef(r.ref)));
+  const origen = g.renglones.find(r => r.id === op.id);
+  const destino = g.renglones.find(r => r.id === op.destino);
+  if (!permitido(origen) || !permitido(destino) || origen === destino || !['antes','despues'].includes(op.posicion)) return g;
+  const renglones = g.renglones.filter(r => r !== origen);
+  const i = renglones.indexOf(destino) + (op.posicion === 'despues' ? 1 : 0);
+  renglones.splice(i, 0, origen);
+  return { ...g, renglones };
+}
+
 export function aplicar(guia, op, modulosVisibles){
   const g = { ...guiaVacia(), ...guia };
   switch (op && op.op){
@@ -91,6 +104,8 @@ export function aplicar(guia, op, modulosVisibles){
       return cambiar(g, op.id, r => r.tipo === 'orden' ? r : { ...r, tipo: r.tipo === 'tarea' ? 'nota' : 'tarea' });
     case 'mover':
       return mover(g, op.id, op.delta < 0 ? -1 : 1, modulosVisibles);
+    case 'mover-a':
+      return moverA(g, op, modulosVisibles);
     case 'quitar': {
       const r = g.renglones.find(x => x.id === op.id);
       if (!r) return g;

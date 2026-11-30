@@ -76,7 +76,23 @@
   /* ---------- Estado de hoy: alertas y configuración ---------- */
   .estado{width:100%;margin:0 0 22px;position:relative;z-index:1}
   .estado[hidden]{display:none}
-  .estado h2{font-size:12px;font-weight:600;letter-spacing:.2em;text-transform:uppercase;color:var(--muted);margin:0 0 10px}
+  .estado-panel + .estado-panel{margin-top:12px}
+  .estado-panel[hidden]{display:none}
+  .estado-panel summary{display:flex;align-items:center;justify-content:space-between;gap:8px 12px;flex-wrap:nowrap;cursor:pointer;list-style:none;padding:8px 12px;min-height:48px;border:1px solid var(--line);border-radius:10px;background:#fff}
+  .estado-panel summary::-webkit-details-marker{display:none}
+  .estado-panel summary:hover{border-color:var(--mal)}
+  .estado-panel summary:focus-visible{outline:2px solid var(--mal);outline-offset:2px}
+  .estado-panel summary .estado-encabezado{font-size:12px;font-weight:600;letter-spacing:.2em;text-transform:uppercase;color:var(--muted);margin:0}
+  .estado-accion{display:inline-flex;align-items:center;gap:8px;flex-shrink:0;margin-left:auto;color:var(--mal);font-size:12.5px;font-weight:600}
+  .estado-flecha{display:grid;place-items:center;width:34px;height:34px;border:1px solid currentColor;border-radius:8px;flex-shrink:0;background:#fff;color:var(--mal)}
+  .estado-flecha svg{width:22px;height:22px;display:block;transform:rotate(0deg)}
+  .estado-panel summary:hover .estado-flecha{background:var(--mal);color:#fff}
+  .estado-panel[open] .estado-flecha svg{transform:rotate(180deg)}
+  .estado-panel[open] .estado-mostrar,.estado-panel:not([open]) .estado-ocultar{display:none}
+  .estado-panel[open] summary{margin-bottom:10px}
+  .estado-recuento{font-size:12px;font-weight:400;color:var(--muted);letter-spacing:0;text-transform:none}
+  .estado-titulo{display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap;min-width:0}
+  @media(max-width:480px){.estado-accion .estado-mostrar,.estado-accion .estado-ocultar{display:none}.estado-panel summary .estado-encabezado{letter-spacing:.1em}}
   .alertas{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}
   .al{display:flex;flex-direction:column;gap:6px;padding:14px 16px;border:1px solid var(--line);border-left-width:4px;border-radius:10px;background:#fff;height:100%}
   .al.alto{border-left-color:var(--mal);background:#FDF3F2}
@@ -137,8 +153,14 @@
 <main class="in">
   <div class="tit"><p id="fecha"></p><h1><span id="hola">Hola</span>, ¿qué hacemos <em>hoy</em>?</h1><p class="sub">Tocá una tarjeta para entrar. Lo que cargás se guarda solo.</p></div>
   <section id="estado" class="estado" aria-labelledby="estado-t" hidden>
-    <h2 id="estado-t">Estado de hoy</h2>
-    <div id="estado-cuerpo" aria-live="polite"></div>
+    <details id="estado-alertas" class="estado-panel" open>
+      <summary><span class="estado-titulo"><span class="estado-encabezado" id="estado-t">Estado de hoy</span><span id="estado-recuento" class="estado-recuento"></span></span><span class="estado-accion" aria-hidden="true"><span class="estado-mostrar">Mostrar</span><span class="estado-ocultar">Ocultar</span><span class="estado-flecha"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg></span></span></summary>
+      <div id="estado-cuerpo" aria-live="polite"></div>
+    </details>
+    <details id="estado-config" class="estado-panel" open hidden>
+      <summary><span class="estado-encabezado">Configuración</span><span class="estado-accion" aria-hidden="true"><span class="estado-mostrar">Mostrar</span><span class="estado-ocultar">Ocultar</span><span class="estado-flecha"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg></span></span></summary>
+      <div id="estado-config-cuerpo"></div>
+    </details>
   </section>
   <ul id="lista" class="lista">
     <li class="cargando">Cargando tus módulos…</li>
@@ -240,16 +262,32 @@ function filaConfig(c) {
     '</li>';
 }
 
+// Preferencias visuales independientes; no afectan permisos ni datos del tablero.
+function iniciarPanelesInicio() {
+  for (const id of ['estado-alertas', 'estado-config']) {
+    const panel = document.getElementById(id);
+    const clave = 'ciw.inicio.panel.' + id;
+    try { panel.open = localStorage.getItem(clave) !== 'cerrado'; } catch (_) {}
+    panel.addEventListener('toggle', () => {
+      try { localStorage.setItem(clave, panel.open ? 'abierto' : 'cerrado'); } catch (_) {}
+    });
+  }
+}
+iniciarPanelesInicio();
+
 function dibujarTablero(t) {
   const alertas = Array.isArray(t.alertas) ? t.alertas : [];
   const confs = Array.isArray(t.configuracion) ? t.configuracion : [];
-  document.getElementById('estado-cuerpo').innerHTML =
-    (alertas.length
-      ? '<ul class="alertas">' + alertas.map(tarjetaAlerta).join('') + '</ul>'
-      : '<p class="todo-ok"><b>Todo en orden.</b> No hay alertas activas en tus módulos.</p>') +
-    (confs.length
-      ? '<h2 style="margin-top:16px">Configuración</h2><ul class="confs">' + confs.map(filaConfig).join('') + '</ul>'
-      : '');
+  document.getElementById('estado-cuerpo').innerHTML = alertas.length
+    ? '<ul class="alertas">' + alertas.map(tarjetaAlerta).join('') + '</ul>'
+    : '<p class="todo-ok"><b>Todo en orden.</b> No hay alertas activas en tus módulos.</p>';
+  const altas = alertas.filter(a => a.nivel === 'alto').length;
+  document.getElementById('estado-recuento').textContent = alertas.length
+    ? alertas.length + (alertas.length === 1 ? ' aviso' : ' avisos') + (altas ? ' · ' + altas + ' de prioridad alta' : '')
+    : 'Sin alertas';
+  document.getElementById('estado-config-cuerpo').innerHTML = confs.length
+    ? '<ul class="confs">' + confs.map(filaConfig).join('') + '</ul>' : '';
+  document.getElementById('estado-config').hidden = !confs.length;
 }
 
 async function cargarTablero() {
@@ -259,6 +297,9 @@ async function cargarTablero() {
     if (!r.ok) throw new Error('http ' + r.status);
     dibujarTablero(await r.json());
   } catch (e) {
+    document.getElementById('estado-recuento').textContent = 'No disponible';
+    document.getElementById('estado-config').hidden = true;
+    document.getElementById('estado-config-cuerpo').innerHTML = '';
     document.getElementById('estado-cuerpo').innerHTML =
       '<p class="estado-aviso">No se pudo cargar el estado de hoy. Los módulos siguen disponibles abajo.</p>';
   }

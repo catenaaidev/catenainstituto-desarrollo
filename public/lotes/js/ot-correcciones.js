@@ -121,6 +121,28 @@ export function litrosDeTanque(padron, tanque, cm){
 /** El tanque que se propone en la tarjeta: la vasija de la tarjeta (el extra),
  *  o si no la vasija actual del lote o, si no, el destino de la OT; solo si
  *  es una vasija del padron. '' si no. */
+// La tarjeta de confirmación debe proponer la vasija DE ESTA OT y lote.
+// Si hay varios destinos o uno no reconocido, no inferir otro tanque.
+export function tanqueConfirmacionOT(padron, lote, ot, tarjeta){
+  if (tarjeta?.barricas) return '';
+  const coincidencias = (ot?.lotes || []).filter(x => _txt(x.lote) === _txt(tarjeta?.lote));
+  const l = coincidencias.length === 1 ? coincidencias[0] : null;
+  const corte = _txt(ot?.lote_corte?.lote) === _txt(tarjeta?.lote);
+  const explicito = _txt(tarjeta?.vasija) || _txt(l?.destino_real) || _txt(l?.destino);
+  const buscarUnico = t => {
+    // Evitar que normalizarNumVasija concatene dígitos de una lista de destinos.
+    if (!/^(?:t(?:q)?\s*)?\d+$/i.test(_txt(t))) return '';
+    const v = buscarVasija(padron, t);
+    return v ? String(v.num) : '';
+  };
+  if (explicito) return buscarUnico(explicito);
+  if (coincidencias.length > 1) return '';
+  if (tipoDestino(ot?.plantilla) !== 'tanque') return '';
+  if (_txt(ot?.destino)) return buscarUnico(ot.destino);
+  if (corte) return '';
+  return buscarUnico(lote?.vasija_actual);
+}
+
 export function tanquePropuesto(padron, lote, ot, vasija){
   for (const t of [vasija, lote && lote.vasija_actual, ot && ot.destino]){
     const v = _txt(t) && buscarVasija(padron, t);
