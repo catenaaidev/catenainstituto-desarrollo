@@ -36,11 +36,45 @@ export async function criterio(env: Env) {
   return f ? { version: String(f.version), fuente: String(f.fuente), ...parse(f.json) } : null;
 }
 const sinAcentos = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+export function validarGruposPh(raw: unknown): Fila[] {
+  if (!Array.isArray(raw) || !raw.length || raw.length > 100) throw new Regla(400, 'Ingresá entre 1 y 100 grupos.');
+  const vistos = new Set<string>();
+  return raw.map(g => {
+    if (!esObj(g) || !txt(g.nombre) || !Array.isArray(g.variedades) || !g.variedades.length || typeof g.natural !== 'boolean') throw new Regla(400, 'Grupo de pH incompleto.');
+    const variedades = g.variedades.map((v: unknown) => sinAcentos(txt(v, 100)));
+    for (const v of variedades) {const k = `${g.natural}|${v}`; if (!v || vistos.has(k)) throw new Regla(400, 'Variedad vacía o duplicada en los criterios.'); vistos.add(k);}
+    const out: Fila = {nombre: txt(g.nombre), variedades, natural: g.natural};
+    for (const etapa of ['mosto','post_descube','crianza']) {
+      const a = g[etapa]; if (!Array.isArray(a) || a.length !== 2 || a.some(x => typeof x !== 'number' || !Number.isFinite(x) || x < 2 || x > 5)) throw new Regla(400, 'Cada límite y esperado debe ser un pH entre 2 y 5.');
+      out[etapa] = a;
+    }
+    return out;
+  });
+}
+/** Calcula una cantidad a partir de una dosis aprobada y litros por vasija. No define dosis. */
+export function calcularCantidad(dosis: unknown, unidad: unknown, volumen: unknown) {
+  const d = num(dosis), l = num(volumen);
+  const conversion: Fila = {'g/hL':[100,'g'], 'g/L':[1,'g'], 'mL/hL':[100,'mL'], 'mL/L':[1,'mL']};
+  const u = conversion[String(unidad)];
+  if (d === null || d <= 0 || l === null || l <= 0 || !u) throw new Regla(400, 'Falta una dosis aprobada, unidad válida o litros positivos.');
+  const cantidad = Math.round(d * l / u[0] * 1000000) / 1000000;
+  if (!Number.isFinite(cantidad) || cantidad <= 0) throw new Regla(400, 'Cantidad inválida.');
+  return {cantidad: String(cantidad), unidad: u[1], base_calculo: `${d} ${unidad} × ${l} L`, litros_base: l};
+}
+export function calcularAdicionales(raw: unknown, litros: unknown): Fila[] {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw) || raw.length > 20) throw new Regla(400, 'Hasta 20 agregados adicionales por orden.');
+  return raw.map(x => {
+    if (!esObj(x) || !txt(x.producto)) throw new Regla(400, 'Indicá el producto de cada agregado.');
+    return {producto: txt(x.producto), dosis: txt(x.dosis), unidad_dosis: txt(x.unidad_dosis), ...calcularCantidad(x.dosis, x.unidad_dosis, litros)};
+  });
+}
 /** verde = evaluable dentro del límite máx; rojo = fuera; gris = falta dato o criterio.
  *  "Esperado" se informa aparte: no es el límite. */
 export function evaluarPh(c: any, variedad: string, etapa: 'mosto' | 'post_descube' | 'crianza', ph: number | null, natural = false) {
-  const v = sinAcentos(variedad || '');
-  const g = c?.grupos?.find((x: any) => !!x.natural === natural && x.variedades.some((n: string) => v.includes(n)));
+  const v = sinAcentos(variedad || '').trim();
+  const candidatos = (c?.grupos || []).filter((x: any) => !!x.natural === natural && x.variedades.some((n: string) => v === sinAcentos(n).trim()));
+  const g = candidatos.length === 1 ? candidatos[0] : null;
   const base = { parametro: 'pH', etapa: c?.etapas?.[etapa] ?? etapa, unidad: '', valor: ph, criterio_version: c?.version ?? null };
   if (ph === null) return { ...base, estado: 'gris', texto: 'Falta el dato de pH' };
   if (!g) return { ...base, estado: 'gris', texto: `Sin criterio aprobado para la variedad “${variedad || 'sin indicar'}”` };
@@ -79,7 +113,7 @@ export function documentoOT(ot: Fila, ing: Fila, demo: boolean): string {
   return `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>OT ${esc(ot.numero)}</title><style>body{font:13px Arial,sans-serif;margin:18mm}h1{font-size:18px;margin:0}table{border-collapse:collapse;width:100%;margin-top:10px}th,td{border:1px solid #999;padding:6px 8px;text-align:left;vertical-align:top}th{width:32%;background:#f2f2f2}.demo{color:#b00;font-weight:bold;font-size:16px;border:2px solid #b00;padding:6px;margin:8px 0}.firmas td{height:40px}</style></head><body>
 <p>BODEGAS ESMERALDA S.A. · CATENA INSTITUTE OF WINE</p><h1>ORDEN DE TRABAJO N° ${esc(ot.numero)} · ${esc(ETIQUETA[ot.tipo])}</h1>
 ${demo ? '<div class="demo">DEMOSTRACIÓN — NO EJECUTAR</div>' : ''}<p>Versión ${esc(ot.version)} · Emitida ${esc(mendoza(ot.emitida_en || ahora()))}</p>
-<table>${fila('CIW lote', ing.lote)}${fila('Vino / variedad', [info.variedad, info.id_texto].filter(Boolean).join(' · '))}${fila('Vasija', ot.vasija)}${fila('Producto', d.producto)}${fila('Dosis', d.dosis ? `${d.dosis} ${d.unidad_dosis || ''}` : '')}${fila('Cantidad total', d.cantidad ? `${d.cantidad} ${d.unidad || ''}` : '')}${fila('Base de cálculo', d.base_calculo)}${fila('Origen', d.origen)}${fila('Destino', d.destino)}${fila('Tipo de movimiento', d.tipo_mov)}${fila('Programada para', ot.programada_para ? mendoza(ot.programada_para) : '')}${fila('Instrucciones', d.instrucciones)}${fila('Responsable', d.responsable)}${fila('Aprobó', ot.aprobada_por)}</table>
+<table>${fila('CIW lote', ing.lote)}${fila('Vino / variedad', [info.variedad, info.id_texto].filter(Boolean).join(' · '))}${fila('Vasija', ot.vasija)}${fila('Producto', d.producto)}${fila('Dosis', d.dosis ? `${d.dosis} ${d.unidad_dosis || ''}` : '')}${fila('Cantidad total', d.cantidad ? `${d.cantidad} ${d.unidad || ''}` : '')}${fila('Base de cálculo', d.base_calculo)}${(Array.isArray(d.adicionales)?d.adicionales:[]).map((x: Fila)=>fila('Agregado adicional · '+x.producto, `${x.dosis} ${x.unidad_dosis} → ${x.cantidad} ${x.unidad}`)).join('')}${fila('Origen', d.origen)}${fila('Destino', d.destino)}${fila('Tipo de movimiento', d.tipo_mov)}${fila('Programada para', ot.programada_para ? mendoza(ot.programada_para) : '')}${fila('Instrucciones', d.instrucciones)}${fila('Responsable', d.responsable)}${fila('Aprobó', ot.aprobada_por)}</table>
 <table class="firmas"><tr><th>Ejecutó (nombre y firma)</th><td></td></tr><tr><th>Fecha y hora real</th><td></td></tr><tr><th>Cantidad utilizada / lote de insumo</th><td></td></tr><tr><th>Observaciones</th><td></td></tr></table></body></html>`;
 }
 
@@ -143,7 +177,7 @@ export function proximaAccion(L: Lote, vasija: string): { clave: string; texto: 
   const ini = reg.find(x => x.tipo === 'analisis_inicial');
   if (!ini) return { clave: 'analisis_inicial', texto: 'Cargar el análisis inicial', quien: 'laboratorio' };
   const th2 = ots.find(o => o.tipo === 'th2'), noReq = dec.find(d => d.tipo === 'no_requiere_th2');
-  if (!th2 && !noReq) return { clave: 'revision_tecnica', texto: 'Revisión técnica: aprobar OT de TH2 o registrar “No requiere corrección”', quien: 'técnico' };
+  if (!th2 && !noReq && !dec.some(d => d.tipo === 'confirmar_ph')) return { clave: 'revision_tecnica', texto: 'Revisión técnica: aprobar OT de TH2 o registrar “No requiere corrección”', quien: 'técnico' };
   if (th2 && th2.estado !== 'ejecutada') return { clave: 'ejecutar_th2', texto: `Ejecutar la corrección TH2 (OT ${th2.numero})`, quien: 'operario', bloqueo: th2.estado === 'parcial' ? 'La OT de TH2 quedó parcial.' : undefined };
   if (th2 && !reg.some(x => x.fecha_muestra > (th2.ejecucion?.fecha_real ?? '9'))) return { clave: 'analisis_post', texto: 'Cargar el análisis posterior a la corrección', quien: 'laboratorio' };
   const siembra = ots.find(o => o.tipo === 'siembra');
@@ -185,7 +219,7 @@ export async function rutasFlujo(req: Request, env: Env, ctx: ExecutionContext, 
   const id = await identidad(req, env, ctx, 'vendimia');
   const P = await permisos(env, id);
   if (!P.leer) return r(403, { error: 'Tu usuario no tiene acceso a Vendimia.' });
-  const yo = id!.email, url = new URL(req.url);
+  const yo = id!.email, nombre = id!.nombre || yo, url = new URL(req.url);
   try {
     ctx.waitUntil(emitirVencidas(env).catch(e => console.error('agenda', e)));
     if (req.method === 'GET') {
@@ -196,7 +230,7 @@ export async function rutasFlujo(req: Request, env: Env, ctx: ExecutionContext, 
         const vas = vasijasDe(L).map(v => {
           const { reg } = de(L, v), ini = reg.find(x => x.tipo === 'analisis_inicial'), ult = [...reg].reverse().find(x => num(datosDe(x).ph) !== null);
           const ultAz = [...reg].reverse().find(x => num(datosDe(x).az_red) !== null);
-          return { vasija: v, proxima: proximaAccion(L, v), ph: evaluarPh(c, L.info.variedad || L.ing.variedad, 'mosto', ult ? num(datosDe(ult).ph) : null, !!L.info.natural), ph_registro: ult?.id ?? null, inicial: ini ? ini.id : null, fin_fa: evaluarFinFA(c, ultAz ? num(datosDe(ultAz).az_red) : null), fin_fa_registro: ultAz?.id ?? null };
+          return { vasija: v, proxima: proximaAccion(L, v), ph: evaluarPh(c, L.info.variedad || L.ing.variedad, 'mosto', ult ? num(datosDe(ult).ph) : null, ini && datosDe(ini).tipo_vino ? datosDe(ini).tipo_vino === 'Vinos naturales' : !!L.info.natural), ph_registro: ult?.id ?? null, inicial: ini ? ini.id : null, fin_fa: evaluarFinFA(c, ultAz ? num(datosDe(ultAz).az_red) : null), fin_fa_registro: ultAz?.id ?? null };
         });
         const faltan = CAMPOS_IDENTIFICACION.filter(k => !txt(L.info[k]));
         return r(200, { ...L, vasijas: vas, faltan, criterio: c, permisos: P, ahora: ahora() });
@@ -231,6 +265,24 @@ export async function rutasFlujo(req: Request, env: Env, ctx: ExecutionContext, 
     const lote = async (pid: unknown) => { const L = await cargarLote(env, txt(pid, 40)); if (L.ing.estado === 'finalizado' && !P.admin) throw new Regla(403, 'El lote está finalizado.'); return L; };
 
     // --- administración ---
+    if (ruta === 'criterios') {
+      if (!P.admin) throw new Regla(403, 'Solo un administrador modifica criterios.');
+      const actual = await criterio(env);
+      if (!actual || b.version !== actual.version) throw new Regla(409, 'El criterio cambió. Recargá la configuración.');
+      const grupos = validarGruposPh(b.grupos);
+      const motivo = txt(b.motivo, 500);
+      if (!motivo) throw new Regla(400, 'Indicá el motivo de la modificación.');
+      const version = 'ph-' + crypto.randomUUID();
+      const {version: anterior, fuente, ...resto} = actual;
+      const data = {...resto, grupos, revision: {anterior, autor: yo, motivo, fecha: ahora()}};
+      const res = await env.DB.batch([
+        env.DB.prepare('INSERT INTO vend_criterios(version,fuente,json,vigente) SELECT ?,?,?,1 WHERE EXISTS(SELECT 1 FROM vend_criterios WHERE version=? AND vigente=1)').bind(version, fuente, JSON.stringify(data), anterior),
+        env.DB.prepare('UPDATE vend_criterios SET vigente=0 WHERE version=? AND EXISTS(SELECT 1 FROM vend_criterios WHERE version=?)').bind(anterior, version)
+      ]);
+      if (res[0].meta.changes !== 1) throw new Regla(409, 'El criterio cambió. Recargá la configuración.');
+      return r(200, {version});
+    }
+
     if (ruta === 'permisos') {
       if (!P.admin) throw new Regla(403, 'Solo un administrador asigna permisos.');
       const email = txt(b.email, 120); if (!email) throw new Regla(400, 'Falta el usuario.');
@@ -269,12 +321,14 @@ export async function rutasFlujo(req: Request, env: Env, ctx: ExecutionContext, 
         if (!['analisis_inicial', 'post_correccion', 'control', 'fin_fa'].includes(tipo)) throw new Regla(400, 'Tipo de registro inválido.');
         if (!f || Date.parse(f) > Date.now() + 10 * 60000) throw new Regla(400, 'Indicá una fecha y hora de muestreo válida (no futura).');
         const d = esObj(b.datos) ? b.datos : {}, datos: Fila = {};
+        if (tipo === 'analisis_inicial' && d.tipo_vino !== undefined && !['PPAC','Vinos naturales'].includes(d.tipo_vino)) throw new Regla(400, 'Grupo de criterios no válido.');
+        if (tipo === 'analisis_inicial' && d.kg_recibidos !== undefined && (num(d.kg_recibidos) === null || num(d.kg_recibidos)! <= 0)) throw new Regla(400, 'Los kg recibidos deben ser positivos.');
         for (const [k, v] of Object.entries(d)) { if (!/^[a-z0-9_]{1,30}$/.test(k)) continue; const n = num(v); datos[k] = k==='numero_pesada' ? txt(v, 120) : typeof v === 'number' || (typeof v === 'string' && n !== null && /^-?[\d.,]+$/.test(v.trim())) ? n : txt(v, 300); }
         for (const k of ['ph', 'brix', 'temperatura', 'az_red', 'at', 'nfa', 'npa', 'litros_estimados', 'kg_recibidos', 'kg_procesados', 'merma']) if (datos[k] !== undefined && datos[k] !== '' && typeof datos[k] !== 'number') throw new Regla(400, `El valor de ${k} tiene que ser numérico.`);
         if (typeof datos.ph === 'number' && (datos.ph < 2 || datos.ph > 5)) throw new Regla(400, 'El pH tiene que estar entre 2 y 5. Revisá el dato.');
         if (tipo === 'analisis_inicial' && de(L, vasija).reg.some(x => x.tipo === 'analisis_inicial')) throw new Regla(409, 'Esta vasija ya tiene análisis inicial. Corregilo en lugar de cargar otro.');
         const rid2 = crypto.randomUUID();
-        const ins = env.DB.prepare('INSERT INTO vend_registros(id,periodo_id,vasija,tipo,fecha_muestra,datos,responsable,observaciones,op,autor) VALUES(?,?,?,?,?,?,?,?,?,?)').bind(rid2, L.ing.periodo_id, vasija, tipo, f, JSON.stringify(datos), txt(b.responsable, 120) || yo, txt(b.observaciones, 2000), txt(b.op, 80), yo);
+        const ins = env.DB.prepare('INSERT INTO vend_registros(id,periodo_id,vasija,tipo,fecha_muestra,datos,responsable,observaciones,op,autor) VALUES(?,?,?,?,?,?,?,?,?,?)').bind(rid2, L.ing.periodo_id, vasija, tipo, f, JSON.stringify(datos), txt(b.responsable, 120) || nombre, txt(b.observaciones, 2000), txt(b.op, 80), yo);
         // La fecha de recepción sale del análisis inicial si todavía no estaba (fecha de Mendoza). Nunca pisa una existente.
         const recep = env.DB.prepare("UPDATE vend_ingresos SET recepcion=?, version=version+1, actualizado=datetime('now') WHERE periodo_id=? AND recepcion=''").bind(new Date(Date.parse(f) - 3 * 3600000).toISOString().slice(0, 10), L.ing.periodo_id);
         await env.DB.batch(tipo === 'analisis_inicial' ? [ins, recep] : [ins]);
@@ -308,7 +362,7 @@ export async function rutasFlujo(req: Request, env: Env, ctx: ExecutionContext, 
           if ((num(di.kg_recibidos) ?? num(di.kg_procesados)) === null || num(di.merma) === null) throw new Regla(409, 'Antes de decidir, revisá los kilos y la merma: faltan en el análisis inicial.');
           if (b.revisado !== true) throw new Regla(400, 'Confirmá que revisaste kilos, mermas y análisis.');
           if (V.ots.some(o => o.tipo === 'th2') || V.dec.some(d => d.tipo === 'no_requiere_th2')) throw new Regla(409, 'Esta vasija ya tiene la revisión técnica registrada.');
-          const ev = evaluarPh(c, L.info.variedad || L.ing.variedad, 'mosto', num(di.ph), !!L.info.natural);
+          const ev = evaluarPh(c, L.info.variedad || L.ing.variedad, 'mosto', num(di.ph), di.tipo_vino ? di.tipo_vino === 'Vinos naturales' : !!L.info.natural);
           if (accion === 'no-requiere') {
             if (!txt(b.motivo)) throw new Regla(400, 'Indicá el motivo por el que no requiere corrección.');
             const did = crypto.randomUUID();
@@ -326,21 +380,27 @@ export async function rutasFlujo(req: Request, env: Env, ctx: ExecutionContext, 
           const reg = V.reg.find(x => x.id === txt(b.registro_id, 40));
           const falta: string[] = [];
           if (!reg) falta.push('Elegí la medición de pH de esta vasija.');
+          if (b.calculo_litros !== undefined && reg && V.reg.some(x => num(datosDe(x).ph) !== null && x.fecha_muestra > reg.fecha_muestra)) falta.push('Usá la medición de pH más reciente.');
           const ph = reg ? num(datosDe(reg).ph) : null;
-          const ev = evaluarPh(c, L.info.variedad || L.ing.variedad, 'mosto', ph, !!L.info.natural);
+          const ev = evaluarPh(c, L.info.variedad || L.ing.variedad, 'mosto', ph, ini && datosDe(ini).tipo_vino ? datosDe(ini).tipo_vino === 'Vinos naturales' : !!L.info.natural);
           if (reg && ev.estado !== 'verde') falta.push(ev.estado === 'rojo' ? `pH fuera de criterio: ${ev.texto}.` : `${ev.texto}.`);
           const th2 = V.ots.find(o => o.tipo === 'th2'), noReq = V.dec.find(d => d.tipo === 'no_requiere_th2');
-          if (!th2 && !noReq) falta.push('Falta la revisión técnica (OT de TH2 o “No requiere corrección”).');
+          if (!th2 && !noReq) { const di = ini ? datosDe(ini) : {}; if (ev.estado !== 'verde' || b.revisado !== true || num(di.kg_recibidos) === null || num(di.merma) === null) falta.push('Confirmá la revisión de kilos, merma y análisis inicial antes de liberar la siembra.'); }
           if (th2 && th2.estado !== 'ejecutada') falta.push(`La OT de TH2 ${th2.numero} todavía no está ejecutada por completo.`);
           if (th2 && th2.estado === 'ejecutada' && reg && reg.fecha_muestra <= th2.ejecucion?.fecha_real) falta.push('Usá un análisis tomado después de ejecutar la corrección.');
           if (V.ots.some(o => o.tipo === 'siembra')) falta.push('Esta vasija ya tiene OT de siembra.');
-          const receta = Object.fromEntries(RECETA.map(k => [k, txt((esObj(b.receta) ? b.receta : {})[k], 1000)]));
+          const receta: Fila = Object.fromEntries(RECETA.map(k => [k, txt((esObj(b.receta) ? b.receta : {})[k], 1000)]));
+          receta.responsable ||= nombre;
+          if (b.calculo_litros !== undefined) Object.assign(receta, calcularCantidad(receta.dosis, receta.unidad_dosis, b.calculo_litros), {adicionales: calcularAdicionales(b.adicionales_siembra, b.calculo_litros)});
           const fr = faltantesReceta(receta); if (fr.length) falta.push('Completá la receta de siembra: ' + fr.join(', ') + '.');
           if (falta.length) throw new Regla(409, 'No se puede liberar la siembra todavía.', { falta });
           const did = crypto.randomUUID();
-          const s = await crearOT(env, { periodo_id: L.ing.periodo_id, vasija, tipo: 'siembra', estado: 'emitida', datos: { ...receta, confirmacion_ph: { registro_id: reg!.id, fecha: reg!.fecha_muestra, ph, ...ev } }, autor: yo, aprobada: true });
-          const rn = Object.fromEntries(RECETA.map(k => [k, txt((esObj(b.receta_nutrientes) ? b.receta_nutrientes : {})[k], 1000)]));
+          const rn: Fila = Object.fromEntries(RECETA.map(k => [k, txt((esObj(b.receta_nutrientes) ? b.receta_nutrientes : {})[k], 1000)]));
+          rn.responsable ||= nombre;
+          if (b.calculo_litros !== undefined && rn.producto && rn.dosis) Object.assign(rn, calcularCantidad(rn.dosis, rn.unidad_dosis, b.calculo_litros));
+          if (b.calculo_litros !== undefined) { rn.demora_horas = 0; rn.litros_base = receta.litros_base; rn.adicionales = calcularAdicionales(b.adicionales_nutrientes, b.calculo_litros); }
           const nOk = faltantesReceta(rn).length === 0;
+          const s = await crearOT(env, { periodo_id: L.ing.periodo_id, vasija, tipo: 'siembra', estado: 'emitida', datos: { ...receta, confirmacion_ph: { registro_id: reg!.id, fecha: reg!.fecha_muestra, ph, ...ev } }, autor: yo, aprobada: true });
           const n = await crearOT(env, { periodo_id: L.ing.periodo_id, vasija, tipo: 'nutrientes', estado: nOk ? 'aprobada' : 'borrador', datos: rn, autor: yo, aprobada: nOk, origen_id: s.ot.id });
           await env.DB.batch([
             env.DB.prepare('INSERT INTO vend_decisiones(id,periodo_id,vasija,tipo,registro_id,criterio_version,resultado,autor) VALUES(?,?,?,?,?,?,?,?)').bind(did, L.ing.periodo_id, vasija, 'confirmar_ph', reg!.id, c?.version ?? null, JSON.stringify(ev), yo),
@@ -392,13 +452,19 @@ export async function rutasFlujo(req: Request, env: Env, ctx: ExecutionContext, 
         return await unaVez(env, b.op, async () => {
           if (!['emitida', 'en_ejecucion', 'parcial'].includes(ot.estado)) throw new Regla(409, ot.estado === 'ejecutada' ? 'Esta orden ya está ejecutada.' : 'Esta orden no está lista para ejecutarse.');
           const f = fechaHora(b.fecha_real); if (!f || Date.parse(f) > Date.now() + 10 * 60000) throw new Regla(400, 'Indicá la fecha y hora real de ejecución (no futura).');
-          const completa = b.completa === true, ej = { ejecutor: yo, fecha_real: f, registrado: ahora(), producto: txt(b.producto, 300), cantidad: num(b.cantidad), unidad: txt(b.unidad, 20), lote_insumo: txt(b.lote_insumo, 120), vasija: txt(b.vasija, 80) || ot.vasija, observaciones: txt(b.observaciones, 2000), completa };
+          const completa = b.completa === true, ej: Fila = { ejecutor: yo, fecha_real: f, registrado: ahora(), producto: txt(b.producto, 300), cantidad: num(b.cantidad), unidad: txt(b.unidad, 20), lote_insumo: txt(b.lote_insumo, 120), vasija: txt(b.vasija, 80) || ot.vasija, observaciones: txt(b.observaciones, 2000), completa };
           if (['th2', 'siembra', 'nutrientes', 'agregado'].includes(ot.tipo) && (!ej.producto || ej.cantidad === null)) throw new Regla(400, 'Indicá el producto y la cantidad efectivamente utilizados.');
+          const adicionales = parse(ot.datos).adicionales;
+          if (Array.isArray(adicionales) && adicionales.length) {
+            if (!Array.isArray(b.adicionales) || b.adicionales.length !== adicionales.length) throw new Regla(400, 'Registrá la cantidad utilizada de cada agregado.');
+            ej.adicionales = adicionales.map((x: Fila, i: number) => { const a = b.adicionales[i], cantidad = num(a?.cantidad); if (cantidad === null || cantidad < 0 || (completa && cantidad <= 0)) throw new Regla(400, 'Cantidad real inválida para '+x.producto); return {producto:x.producto, cantidad, unidad:x.unidad, lote_insumo:txt(a?.lote_insumo,120)}; });
+          }
           const extra: D1PreparedStatement[] = [evento(env, ot, completa ? 'ejecutada' : 'parcial', ej, yo)];
           if (completa && ['movimiento', 'descube', 'desvinado'].includes(ot.tipo)) extra.push(env.DB.prepare("UPDATE vend_movs SET estado='ejecutado', ejecutado_por=?, ejecutado_en=?, cantidad_real=? WHERE ot_id=? AND estado='solicitado'").bind(yo, f, ej.cantidad, ot.id));
           if (completa && ot.tipo === 'siembra') {
             // +24 h desde la ejecución REAL de la siembra (no desde creación, aprobación ni impresión).
-            const prog = new Date(Date.parse(f) + 24 * 3600000).toISOString();
+            const nut = await env.DB.prepare("SELECT datos FROM vend_ot WHERE origen_id=? AND tipo='nutrientes'").bind(ot.id).first<Fila>();
+            const prog = new Date(Date.parse(f) + (parse(nut?.datos).demora_horas === 0 ? 0 : 24) * 3600000).toISOString();
             extra.push(env.DB.prepare("UPDATE vend_ot SET programada_para=?, estado=CASE estado WHEN 'aprobada' THEN 'programada' ELSE estado END, actualizado=datetime('now') WHERE origen_id=? AND tipo='nutrientes' AND estado IN ('aprobada','borrador')").bind(prog, ot.id));
           }
           await cas('estado=?, ejecucion=?', [completa ? 'ejecutada' : 'parcial', JSON.stringify(ej)], ['emitida', 'en_ejecucion', 'parcial'], extra);
@@ -411,7 +477,8 @@ export async function rutasFlujo(req: Request, env: Env, ctx: ExecutionContext, 
         if (Number(b.version) !== ot.version) throw new Regla(409, 'La OT cambió. Se recargan los datos.');
         if (['ejecutada', 'cancelada'].includes(ot.estado)) throw new Regla(409, 'Una OT ejecutada o cancelada no se modifica.');
         if (!txt(b.motivo) && accion === 'editar') throw new Regla(400, 'Indicá el motivo del cambio: queda registrado.');
-        const d = esObj(b.datos) ? b.datos : {}, datos = { ...parse(ot.datos), ...Object.fromEntries(Object.entries(d).filter(([k]) => /^[a-z_]{1,30}$/.test(k)).map(([k, v]) => [k, txt(v, 1000)])) };
+        const d = esObj(b.datos) ? b.datos : {}, datos = { ...parse(ot.datos), ...Object.fromEntries(Object.entries(d).filter(([k]) => /^[a-z_]{1,30}$/.test(k) && !['litros_base','demora_horas','adicionales','confirmacion_ph'].includes(k)).map(([k, v]) => [k, txt(v, 1000)])) };
+        if (['siembra','nutrientes'].includes(ot.tipo) && parse(ot.datos).litros_base) Object.assign(datos, calcularCantidad(datos.dosis, datos.unidad_dosis, parse(ot.datos).litros_base));
         if (['th2', 'siembra', 'nutrientes', 'agregado'].includes(ot.tipo) && faltantesReceta(datos).length) throw new Regla(400, 'Faltan datos: ' + faltantesReceta(datos).join(', ') + '. No se aprueba una orden incompleta.');
         const nueva = { ...ot, version: ot.version + 1, datos: JSON.stringify(datos) };
         let estado = ot.estado;
@@ -433,7 +500,7 @@ export async function rutasFlujo(req: Request, env: Env, ctx: ExecutionContext, 
         const extra: D1PreparedStatement[] = [evento(env, ot, 'ejecucion_corregida', { antes: parse(ot.ejecucion).fecha_real, despues: f, motivo: txt(b.motivo, 1000) }, yo)];
         if (ot.tipo === 'siembra') {
           const nut = await env.DB.prepare("SELECT * FROM vend_ot WHERE origen_id=? AND tipo='nutrientes'").bind(rid).first<Fila>();
-          if (nut && ['programada', 'borrador'].includes(nut.estado)) extra.push(env.DB.prepare('UPDATE vend_ot SET programada_para=? WHERE id=?').bind(new Date(Date.parse(f) + 24 * 3600000).toISOString(), nut.id), evento(env, nut, 'reprogramada', { por: 'corrección de la siembra' }, yo));
+          if (nut && ['programada', 'borrador'].includes(nut.estado)) extra.push(env.DB.prepare('UPDATE vend_ot SET programada_para=? WHERE id=?').bind(new Date(Date.parse(f) + (parse(nut.datos).demora_horas === 0 ? 0 : 24) * 3600000).toISOString(), nut.id), evento(env, nut, 'reprogramada', { por: 'corrección de la siembra' }, yo));
           else if (nut) extra.push(evento(env, nut, 'aviso_siembra_corregida', { nota: 'La OT de nutrientes ya estaba emitida; revisar manualmente.' }, yo));
         }
         await cas('ejecucion=?', [JSON.stringify(ej)], ['ejecutada'], extra);

@@ -1,7 +1,7 @@
 import {aplicarCompartidos} from './compartidos.js?v=8';
 import {VERSION,CAMPOS_ID,ETAPAS,ESTADO_ETAPA,SIGUIENTE_ESTADO,norm,normVasija,integrarMediciones,ponerValor,fijarFechaMolienda,filtrar,enriquecer,graficoSVG} from './v6.js?v=10';
-import {crearPanel,misOrdenes,administrar} from './lote.js?v=12';
-import {OFICIALES,inicializar,montarFormulario} from './formularios-flujo.js?v=9';
+import {crearPanel,misOrdenes,administrar} from './lote.js?v=13';
+import {OFICIALES,inicializar,montarFormulario} from './formularios-flujo.js?v=10';
 import {leerBorrador,guardarBorrador,borrarBorrador} from './borradores.js';
 const $=id=>document.getElementById(id),ciw=window.CIW||{},escribe=['admin','editor'].includes(ciw.rol);
 let ingresos=[],editando=null,preferencia=null;const catalogo=new Map();let periodos=[],periodo=null,libros=[],actual=null,ocupado=false,motor=null;
@@ -40,7 +40,7 @@ async function abrirLibro(id,version,skipClose=false,tab='documentos',contexto=n
  if(oficial&&c.version===0&&!c.dirty&&!c.historical){
   try{let ctx=contexto||{ing:ficha()||{},info:ficha()?._info||{}};
    if(c.libro.plantilla_id.includes('desvin')&&!ctx.ot){const otid=c.libro.nombre.match(/[0-9a-f-]{36}$/i)?.[0];if(otid)ctx={...ctx,ot:(await api('/ot/'+otid)).ot};}
-   c.snapshot=inicializar(c.snapshot,c.libro.plantilla_id,ctx);if(!c.readOnly){c.seq++;c.dirty=true;durable(c);}else{$('exportar').disabled=true;$('imprimir-libro').disabled=true;}
+   c.snapshot=inicializar(c.snapshot,c.libro.plantilla_id,{...ctx,usuario:ciw.nombre||ciw.email||''});if(!c.readOnly){c.seq++;c.dirty=true;durable(c);}else{$('exportar').disabled=true;$('imprimir-libro').disabled=true;}
   }catch(e){status(c,e.message,'error');$('exportar').disabled=true;$('imprimir-libro').disabled=true;return;}
  }
  c.signature=motor.firma(c.snapshot);c.editor=oficial?montarFormulario($('editor-host'),c.snapshot,{id:c.libro.plantilla_id,editable:!c.readOnly,onChange:s=>change(c,s),onError:e=>status(c,e.message,'error')}):motor.montarEditor($('editor-host'),c.snapshot,{editable:!c.readOnly,onChange:s=>change(c,s),onError:e=>{console.error(e);status(c,'Error del editor: '+e.message+'. El servidor conserva la última versión confirmada.','error');}});
@@ -160,6 +160,7 @@ async function abrirOficial(id,contexto,tab){
  let bid=existente?.id;
  if(!bid){if(!escribe)throw Error('Todavía no existe un formulario guardado.');const r=await api('/periodos/'+periodo.id+'/formulario',{plantilla_id:id,ot_id:contexto.ot?.id});bid=r.id;libros=(await api('/periodos/'+periodo.id)).libros;}
  await abrirLibro(bid,undefined,true,tab,contexto);
+ if(tab==='ingreso'&&actual&&!actual.readOnly){const c=actual;const btn=button('Confirmar ingreso e ir a análisis iniciales',()=>ejecutar(async()=>{change(c,c.editor.capture());if(!await save(c))throw Error('No se confirmó el ingreso en el servidor.');if(!await cerrarActual())return;await panel.abrir(periodo.id,'analisis');}),'ci-btn primario');$('editor-host').append(btn);}
 }
 function documentosNativos(){const box=el('div','v8-docs');for(const b of libros){const row=el('div','v8-doc-row');row.append(el('span',null,b.nombre.replace(/ · [0-9a-f-]{36}$/i,'')),el('small','muted',b.version?'v'+b.version:'Plantilla original'));
  row.append(button(OFICIALES.includes(b.plantilla_id)?'Abrir formulario':'Consultar documento',()=>ejecutar(()=>abrirLibro(b.id)), 'ci-btn chico'));
