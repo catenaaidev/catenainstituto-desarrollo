@@ -72,12 +72,11 @@ function vistas(){
 
 function pintarNav(){
   const nav = $('ordNav');
-  if (!_estado.v){ nav.innerHTML = ''; return; }
   const enlaces = vistas().map(([v, nombre]) =>
     `<a href="${esc(location.pathname + urlDeEstado(estadoPara(v)))}" data-ir="${v}"${v === _estado.v ? ' aria-current="page"' : ''}>${esc(nombre)}</a>`);
   nav.innerHTML = `<nav class="ord-nav" aria-label="Secciones de órdenes">` +
-    `<a href="${esc(location.pathname)}" data-ir="">← Inicio</a>` +
-    enlaces.join('') + operaciones().map(([href,nombre]) => `<a href="${esc(href)}">${esc(nombre)}</a>`).join('') +   // los «·» entre enlaces los pone el CSS (.ord-nav a + a::before)
+    `<a href="${esc(location.pathname)}" data-ir=""${!_estado.v ? ' aria-current="page"' : ''}>← Órdenes de trabajo</a>` +
+    enlaces.join('') + operaciones().map(([href,nombre]) => `<a href="${esc(href)}">${esc(nombre)}</a>`).join('') +
     `</nav>`;
   cablearIr(nav);
 }
