@@ -637,7 +637,7 @@ function renderDashboard(){
   $('cntUltAgr').textContent=ultAgr.length;
 }
 function toggleSort(st,k){ if(st.key===k) st.dir*=-1; else {st.key=k; st.dir=1;} }
-function sortRows(rows,st){ return [...rows].sort((a,b)=>{let x=a[st.key],y=b[st.key]; if(x==null)return 1; if(y==null)return -1; if(typeof x==='string'&&typeof y==='string')return st.dir*x.localeCompare(y); return st.dir*(x-y);}); }
+function sortRows(rows,st){ return [...rows].sort((a,b)=>{let x=a[st.key],y=b[st.key]; if(x==null||x==='')return y==null||y===''?0:1;if(y==null||y==='')return -1; if(typeof x==='string'&&typeof y==='string')return st.dir*x.localeCompare(y,'es',{numeric:true,sensitivity:'base'}); return st.dir*(x-y);}); }
 function tablaSimple(id,rows,cols,st,onSort){
   const sorted=sortRows(rows,st);
   let h='<thead><tr>'+cols.map(c=>{const ar=st.key===c.key?`<span class="arrow">${st.dir>0?'▲':'▼'}</span>`:''; return `<th data-k="${c.key}" class="${c.num?'num':''}">${c.label}${ar}</th>`;}).join('')+'</tr></thead>';
@@ -786,6 +786,17 @@ function crearFiltroMulti(cfg){
   const foot=document.createElement('div'); foot.className='mfilt-foot';
   const limpiar=document.createElement('button'); limpiar.type='button'; limpiar.textContent='Limpiar';
   foot.appendChild(limpiar);
+  let borrador=null;
+  const aplicarFiltro=document.createElement('button');aplicarFiltro.type='button';aplicarFiltro.textContent='Aplicar';
+  const cancelarFiltro=document.createElement('button');cancelarFiltro.type='button';cancelarFiltro.textContent='Cancelar';
+  const ordenar=document.createElement('div');ordenar.className='mfilt-orden';
+  if(anclado){
+    foot.append(cancelarFiltro,aplicarFiltro);
+    cancelarFiltro.onclick=()=>panel.classList.remove('open');
+    aplicarFiltro.onclick=()=>{const seleccion=borrador||new Set();set.clear();if(!opts.every(o=>seleccion.has(o.val)))for(const v of seleccion)set.add(v);panel.classList.remove('open');borrador=null;cfg.onChange();};
+    if(cfg.onSort)for(const [dir,txt] of [[1,'↑ Orden ascendente'],[-1,'↓ Orden descendente']]){const b=document.createElement('button');b.type='button';b.textContent=txt;b.onclick=()=>{panel.classList.remove('open');cfg.onSort(dir);};ordenar.append(b);}
+    panel.append(ordenar);
+  }
   let rangoIn=null;
   if(cfg.rango){
     const r=cfg.rango, esFecha=r.tipo==='date';
@@ -815,7 +826,7 @@ function crearFiltroMulti(cfg){
       const cb=document.createElement('input'); cb.type='checkbox'; cb.checked=set.has(o.val);
       const span=document.createElement('span'); span.textContent=o.text;
       li.appendChild(cb); li.appendChild(span); list.appendChild(li);
-      cb.addEventListener('change',()=>{ if(cb.checked) set.add(o.val); else set.delete(o.val); actualizar(); cfg.onChange(); });
+      cb.addEventListener('change',()=>{ if(anclado){if(cb.checked)borrador.add(o.val);else borrador.delete(o.val);actualizar();}else{if(cb.checked) set.add(o.val); else set.delete(o.val); actualizar(); cfg.onChange();} });
       opts.push({val:o.val,text:o.text,li,cb});
     }
   }
@@ -823,7 +834,7 @@ function crearFiltroMulti(cfg){
     const n=set.size;
     if(!anclado){ btn.textContent=(n?`${label} (${n})`:label)+' ▾'; btn.classList.toggle('active', n>0); }
     const vis=opts.filter(o=>!o.li.classList.contains('hide'));
-    todasCb.checked=vis.length>0 && vis.every(o=>o.cb.checked);
+    todasCb.checked=vis.length>0&&vis.every(o=>o.cb.checked);todasCb.indeterminate=vis.some(o=>o.cb.checked)&&!todasCb.checked;if(anclado){aplicarFiltro.disabled=!!borrador&&!borrador.size&&opts.length>0;aplicarFiltro.title=aplicarFiltro.disabled?'Seleccioná al menos un valor; Limpiar muestra todos':'';}
   }
   function sync(){
     opts.forEach(o=>o.cb.checked=set.has(o.val));
@@ -835,18 +846,19 @@ function crearFiltroMulti(cfg){
     actualizar();
   });
   todasCb.addEventListener('change',()=>{ const vis=opts.filter(o=>!o.li.classList.contains('hide'));
-    vis.forEach(o=>{ o.cb.checked=todasCb.checked; if(todasCb.checked) set.add(o.val); else set.delete(o.val); });
-    actualizar(); cfg.onChange();
+    vis.forEach(o=>{ o.cb.checked=todasCb.checked; const destino=anclado?borrador:set;if(todasCb.checked) destino.add(o.val); else destino.delete(o.val); });
+    actualizar(); if(!anclado)cfg.onChange();
   });
-  limpiar.addEventListener('click',()=>{ set.clear(); if(rangoIn) delete cfg.rango.state[cfg.rango.k]; sync(); cfg.onChange(); });
+  limpiar.addEventListener('click',()=>{ if(anclado){panel.classList.remove('open');borrador=null;}set.clear(); if(rangoIn) delete cfg.rango.state[cfg.rango.k]; sync(); cfg.onChange(); });
   // Abrir/cerrar es un toggle. `ancla` (solo modo anclado) es el embudo del <th>.
   function abrir(ancla){
-    const abierto=panel.classList.contains('open');
+    window.CIWColumnas?.cerrar();const abierto=panel.classList.contains('open');
     document.querySelectorAll('.mfilt-panel.open').forEach(p=>p.classList.remove('open'));
     if(abierto) return;
     // En modo anclado la lista se arma al abrir: es el único momento en que alguien la mira.
     if(anclado) build();
     sync();
+    if(anclado){borrador=new Set(set.size?set:opts.map(o=>o.val));opts.forEach(o=>o.cb.checked=borrador.has(o.val));}
     panel.classList.add('open'); search.value=''; opts.forEach(o=>o.li.classList.remove('hide')); actualizar();
     // Posicionar DESPUÉS de mostrarlo: con display:none mide 0×0.
     if(anclado && ancla){
@@ -867,7 +879,7 @@ function crearFiltroMulti(cfg){
 /* Un embudo por columna, como en Lotes web. cols: [{k,label,num?,date?,
  * compute?, valor?, opciones?}]; base(): filas con las que se arman las listas.
  * Las columnas numéricas y de fecha suman "desde / hasta". */
-function crearFiltrosColumnas(cols, base, onChange, clave){
+function crearFiltrosColumnas(cols, base, onChange, clave, orden){
   const FS=window.CIWFiltros, cl=clave&&FS?('prensas:'+clave+':'):null;
   // Rangos y Sets vuelven del F5 en esta pestaña (shared/filtros-sesion.js).
   const rangos=cl?Object.assign({}, FS.leer(cl+'rangos', {})):{}, map=new Map();
@@ -878,6 +890,7 @@ function crearFiltrosColumnas(cols, base, onChange, clave){
     const set=cl?FS.set(cl+'f:'+c.k):new Set();
     const inst=crearFiltroMulti({anclado:true, label:c.label, set, onChange,
       opciones:c.opciones||(()=>opcionesValores(base(),valorDe)),
+      onSort:orden?dir=>{orden.key=c.k;orden.dir=dir;_gf('orden:'+clave,orden);onChange();}:null,
       rango:tipo?{state:rangos,k:c.k,tipo,onChange:cambio}:null});
     map.set(c.k,{c,set,inst,valorDe,tipo});
   }
@@ -929,7 +942,7 @@ function limpiarFiltros(descriptores, buscadorId, instancias, onChange){
 
 /* ---- Lotes ---- */
 let fcLotes=null;
-function initFiltrosLotes(){ fcLotes=crearFiltrosColumnas(COLS_LOTES, ()=>lotesVis(), renderLotes, 'lotes'); }
+function initFiltrosLotes(){ fcLotes=crearFiltrosColumnas(COLS_LOTES, ()=>lotesVis(), renderLotes, 'lotes', sortLotes); }
 function limpiarFiltrosLotes(){ fcLotes.limpiar(); $('buscaLotes').value=''; _gf('buscaLotes',''); filtroLlenado.lotes.reset(); renderLotes(); }
 
 function renderLotes(){
@@ -956,7 +969,7 @@ function initFiltroVariedad(){
 }
 function anaEsNook(a){ return badPH(num(a.ph))||badAV(num(a.av))||badGluc(num(a.gluc))||badMalico(num(a.malico)); }
 let fcAna=null;
-function initFiltrosAna(){ fcAna=crearFiltrosColumnas(COLS_ANA, ()=>{ lmRefresh(); return DATOS.analisis.filter(a=>visibleAnio(a.lote)); }, renderAnalisis, 'ana'); }
+function initFiltrosAna(){ fcAna=crearFiltrosColumnas(COLS_ANA, ()=>{ lmRefresh(); return DATOS.analisis.filter(a=>visibleAnio(a.lote)); }, renderAnalisis, 'ana', sortAna); }
 function limpiarFiltrosAna(){ fcAna.limpiar(); $('buscaAna').value=''; _gf('buscaAna',''); $('anaMostrar').value=''; _gf('anaMostrar',''); filtroLlenado.ana.reset(); renderAnalisis(); }
 // "Mostrar" no es una columna: con análisis, solo separadores o solo NO OK.
 function pasaMostrar(a, m){
@@ -984,7 +997,7 @@ function renderAnalisis(){
 }
 
 let fcAgr=null;
-function initFiltrosAgr(){ fcAgr=crearFiltrosColumnas(COLS_AGR, ()=>{ lmRefresh(); return DATOS.agregados.filter(a=>visibleAnio(a.lote)); }, renderAgregados, 'agr'); }
+function initFiltrosAgr(){ fcAgr=crearFiltrosColumnas(COLS_AGR, ()=>{ lmRefresh(); return DATOS.agregados.filter(a=>visibleAnio(a.lote)); }, renderAgregados, 'agr', sortAgr); }
 function limpiarFiltrosAgr(){ fcAgr.limpiar(); $('buscaAgr').value=''; _gf('buscaAgr',''); renderAgregados(); }
 
 function agregadosFiltrados(){
@@ -1105,8 +1118,8 @@ function evaluarRiesgo(){
    Lote/Variedad/Prensa/Motivo van con rowspan; las celdas fuera de criterio se
    resaltan en ambas filas (AV>0.85, Málico>0.5, Gluc/Fruc>3). */
 const COLS_RIESGO_FLT=[{k:'lote',label:'Lote'},{k:'variedad',label:'Variedad'},{k:'prensa',label:'Prensa'},{k:'motivo',label:'Motivo'}];
-let fcRiesgo=null;
-function initFiltrosRiesgo(){ fcRiesgo=crearFiltrosColumnas(COLS_RIESGO_FLT, ()=>evaluarRiesgo(), renderRiesgo, 'riesgo'); }
+let fcRiesgo=null;const sortRiesgo={key:'lote',dir:1};
+function initFiltrosRiesgo(){ fcRiesgo=crearFiltrosColumnas(COLS_RIESGO_FLT, ()=>evaluarRiesgo(), renderRiesgo, 'riesgo', sortRiesgo); }
 function limpiarFiltrosRiesgo(){ fcRiesgo.limpiar(); $('buscaRiesgo').value=''; _gf('buscaRiesgo',''); renderRiesgo(); }
 
 function renderRiesgo(){
@@ -1114,7 +1127,7 @@ function renderRiesgo(){
   let filas=evaluarRiesgo();
   if(q) filas=filas.filter(f=>String(f.lote||'').toLowerCase().includes(q));
   filas=filas.filter(fcRiesgo.pasa);
-  filas.sort((a,b)=>(+a.lote)-(+b.lote));
+  filas=sortRows(filas,sortRiesgo);
   const avBad=v=>v!=null&&v>REGLAS.AV_ATENCION, malBad=badMalico, glBad=badGluc;
   const fmt=v=>(v==null||v==='')?'—':esc(v);
   // [rótulo, clave del embudo]; el embudo filtra por lote completo (las dos filas juntas).
@@ -1178,7 +1191,7 @@ const ESTADOS_DEG=[{val:'sin',text:'Sin degustar'},{val:'ok',text:'OK'},{val:'no
 const COLS_DEG_FLT=[{k:'lote',label:'Lote'},{k:'id_origen',label:'ID Lote Origen'},{k:'variedad',label:'Variedad'},{k:'prensa',label:'Prensa'},
   {k:'estado',label:'Estado',valor:r=>r.estado||'sin',opciones:()=>ESTADOS_DEG}];
 let fcDeg=null;
-function initFiltrosDeg(){ fcDeg=crearFiltrosColumnas(COLS_DEG_FLT, ()=>lotesVis(), renderDegustacion, 'deg'); }
+function initFiltrosDeg(){ fcDeg=crearFiltrosColumnas(COLS_DEG_FLT, ()=>lotesVis(), renderDegustacion, 'deg', sortDeg); }
 function limpiarFiltrosDeg(){ fcDeg.limpiar(); $('buscaDeg').value=''; _gf('buscaDeg',''); filtroLlenado.deg.reset(); renderDegustacion(); }
 
 function renderDegustacion(){

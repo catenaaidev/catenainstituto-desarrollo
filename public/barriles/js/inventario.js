@@ -112,13 +112,45 @@ function camposCoherentes(fila, cambio, cosechaDe) {
  * dice la fila; { error } si el cambio es incoherente; si no, escribe y devuelve
  * { antes, despues } con los campos de estado y el sello (fecha/ts/por).
  */
+function esNuevoUsoBarrica(antes, despues) {
+  const lote = txt(despues?.lote).toUpperCase();
+  return !!lote && normEstado(despues.estado) !== 'VACIO' &&
+    (!antes || normEstado(antes.estado) === 'VACIO' || txt(antes.lote).toUpperCase() !== lote);
+}
+
+function historialUsosBarrica(ordenes) {
+  const resultado = new Map(), vistos = new Set();
+  for (const orden of ordenes || []) {
+    for (const cambio of orden?.aplicado?.cambios || []) {
+      if (!cambio.antes || !cambio.despues || !esNuevoUsoBarrica(cambio.antes, cambio.despues)) continue;
+      const num = txt(cambio.num);
+      if (!num) continue;
+      const clave = JSON.stringify([num, orden.id, cambio.despues.ts, cambio.despues.fecha, cambio.despues.lote]);
+      if (vistos.has(clave)) continue;
+      vistos.add(clave);
+      resultado.set(num, (resultado.get(num) || 0) + 1);
+    }
+  }
+  return resultado;
+}
+
+function usosHistoricosBarrica(fila, cantidad) {
+  return Math.max(cantidad || 0, txt(fila.lote) && normEstado(fila.estado) !== 'VACIO' ? 1 : 0);
+}
+
 function escribirFila(fila, cambio, meta, cosechaDe) {
   const m = meta || {};
   if (esMasViejo(fila, m.fecha)) return { viejo: true, fechaFila: txt(fila.fecha) };
   const r = camposCoherentes(fila, cambio, cosechaDe);
   if (r.error) return { error: r.error };
   const antes = selloDe(fila);
+  const nuevoUso = esNuevoUsoBarrica(antes, r.campos);
   Object.assign(fila, r.campos);
+  const usosPrevios = usosHistoricosBarrica(antes, m.usosHistoricos || 0);
+  if (nuevoUso) fila.usosBarrica = (fila.usosBarrica ?? usosPrevios) + 1;
+  else if (fila.usosBarrica == null && usosPrevios > 0) fila.usosBarrica = usosPrevios;
+  if (!fila.lote) fila.inicioUso = '';
+  else if (nuevoUso) fila.inicioUso = txt(m.fecha);
   if (m.fecha) fila.fecha = txt(m.fecha);
   fila.ts = m.ts == null ? Date.now() : m.ts;
   if (m.por) fila.por = m.por;
@@ -128,6 +160,8 @@ function escribirFila(fila, cambio, meta, cosechaDe) {
 // Lo que hace falta guardar de una fila para poder volverla atrás exactamente.
 function selloDe(f) {
   return { estado: f.estado, lote: f.lote, cosecha: f.cosecha, litros: f.litros,
+           ...(f.usosBarrica !== undefined ? { usosBarrica: f.usosBarrica } : {}),
+           ...(f.inicioUso !== undefined ? { inicioUso: f.inicioUso } : {}),
            fecha: f.fecha || '', ts: f.ts || 0, por: f.por || '' };
 }
 
@@ -359,7 +393,7 @@ function fusionar3(base, local, serv, clave, fusionarElemento) {
 // Los campos que dicen en qué estado está la vasija y de qué hecho salió. Van
 // juntos siempre: mezclar el estado de un lado con el lote del otro armaría una
 // fila que nadie escribió (VACIO con lote, LLENO sin lote).
-const CAMPOS_HECHO = ['estado', 'lote', 'cosecha', 'litros', 'fecha', 'ts', 'por'];
+const CAMPOS_HECHO = ['usosBarrica', 'inicioUso', 'estado', 'lote', 'cosecha', 'litros', 'fecha', 'ts', 'por'];
 
 /**
  * Una fila del inventario que cambiaron los dos lados a la vez. Elegir la fila
@@ -564,3 +598,6 @@ globalThis.necesitaMigracion = necesitaMigracion;
 globalThis.planMigracion = planMigracion;
 globalThis.codigoLote = codigoLote;
 globalThis.migrarEstado = migrarEstado;
+
+globalThis.historialUsosBarrica = historialUsosBarrica;
+globalThis.usosHistoricosBarrica = usosHistoricosBarrica;

@@ -32,6 +32,12 @@
   // El valor de una fila en una columna filtrable. '' = en blanco.
   function valorColumna(fila, campo) {
     if (campo === 'color') return colorBarril(fila);
+    if (campo === 'marca' && /inox/i.test(txt(fila?.marca))) return '-';
+    if (campo === 'usoEspecial') {
+      const uso = txt(fila?.uso).replace(/\s+/g,' ').toUpperCase();
+      return ['BARRICA PARA BLANCOS','ROLL FERMENTOR'].includes(uso) ? uso : '';
+    }
+    if (campo === 'usos') return txt(fila?.usosBarrica);
     return txt(fila && fila[campo]);
   }
 
@@ -60,7 +66,7 @@
 
   // ---------------- orden ----------------
 
-  const COLUMNAS_NUMERICAS = ['num', 'anio', 'litros', 'cap'];
+  const COLUMNAS_NUMERICAS = ['num', 'anio', 'litros', 'cap', 'usos', 'cosecha'];
 
   // Alterna: ascendente -> descendente -> sin orden. Otra columna arranca ascendente.
   function siguienteOrden(orden, col) {

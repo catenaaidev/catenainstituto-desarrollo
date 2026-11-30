@@ -1067,7 +1067,7 @@ function initFiltrosOc(){
     else opciones = _descOc.find(d => d.set === porCampo[c.k]).opciones;
     const set = filtOc[c.k];
     const inst = crearFiltroMulti({ label: c.label || 'Dosis', opciones, set, anclado: true, perezoso: true,
-                                    onChange: _ocAplicarFiltros });
+                                    onChange: _ocAplicarFiltros, onSort:dir=>{_ocSort={key:c.k,dir};_ocAplicarFiltros();} });
     return [c.k, { set, inst }];
   }));
 }

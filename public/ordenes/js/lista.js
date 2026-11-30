@@ -7,7 +7,7 @@ const VISTAS = ['nueva', 'pendientes', 'historial', 'guia'];
  * (estado) y emitio (varios), mas el orden ("col-asc|desc"). modulo y q son
  * de la barra vieja: ya no tienen control, pero un enlace guardado sigue
  * filtrando igual. Los valores de varios van separados por | en la URL. */
-const CLAVES = ['v', 'modulo', 'tipo', 'desde', 'hasta', 'q', 'n', 'lote', 'est', 'emitio', 'orden', 'impresa'];
+const CLAVES = ['v', 'modulo', 'tipo', 'desde', 'hasta', 'q', 'n', 'numeros', 'fechas', 'lote', 'est', 'emitio', 'orden', 'impresa'];
 export const FILTROS = CLAVES.filter(k => k !== 'v' && k !== 'orden' && k !== 'impresa');
 export const ESTADO_LIMPIO = Object.freeze(Object.fromEntries(CLAVES.map(k => [k, ''])));
 
@@ -19,11 +19,12 @@ export const claveTipo = o => o.modulo + ':' + o.tipo;
 const lotesDe = o => (o.lotes || []).map(String).concat(o.lote_corte ? [String(o.lote_corte)] : []);
 
 export function filtrar(ordenes, { vista = 'pendientes', modulo = '', tipo = '', desde = '', hasta = '', q = '',
-                                   n = '', lote = '', est = '', emitio = '' } = {}){
+                                   n = '', numeros = '', fechas = '', lote = '', est = '', emitio = '' } = {}){
   const t = String(q || '').trim().toLowerCase();
   const num = String(n || '').trim().toLowerCase();
   // Un tipo sin módulo (enlace de antes de los embudos) vale para los dos.
   const tipos = lista(tipo);
+  const ns=new Set(lista(numeros)),fs=new Set(lista(fechas));
   const lotes = new Set(lista(lote)), estados = new Set(lista(est)), quienes = new Set(lista(emitio));
   return (ordenes || [])
     .filter(o => vista === 'historial' ? o.estado !== 'pendiente' : o.estado === 'pendiente')
@@ -31,6 +32,8 @@ export function filtrar(ordenes, { vista = 'pendientes', modulo = '', tipo = '',
     .filter(o => !tipos.length || tipos.some(x => x.includes(':') ? x === claveTipo(o) : x === o.tipo))
     .filter(o => !desde || String(o.fecha || '') >= desde)
     .filter(o => !hasta || String(o.fecha || '') <= hasta)
+    .filter(o=>!ns.size||ns.has(String(o.numero||'')))
+    .filter(o=>!fs.size||fs.has(String(o.fecha||'')))
     .filter(o => !num || String(o.numero || '').toLowerCase().includes(num))
     .filter(o => !lotes.size || lotesDe(o).some(l => lotes.has(l)))
     .filter(o => !estados.size || estados.has(o.estado))
@@ -48,7 +51,7 @@ const _cmp = (a, b) => String(a).localeCompare(String(b), 'es', { numeric: true,
 
 /** Los valores que ofrece el embudo de `col` (tipo, lote, est, emitio). */
 export function opcionesDe(ordenes, col){
-  const de = { tipo: o => [claveTipo(o)], lote: lotesDe, est: o => [o.estado], emitio: o => [String(o.emitio || '')] }[col];
+  const de = { numeros:o=>[String(o.numero||'')],fechas:o=>[String(o.fecha||'')],tipo: o => [claveTipo(o)], lote: lotesDe, est: o => [o.estado], emitio: o => [String(o.emitio || '')] }[col];
   if (!de) return [];
   return [...new Set((ordenes || []).flatMap(de).filter(Boolean))].sort(_cmp);
 }

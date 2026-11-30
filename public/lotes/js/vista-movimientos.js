@@ -6,6 +6,7 @@ import { $, esc, escA, num, DATOS, markDirty, guardar, mostrarTab, registrarVist
 import { avisar, informar, confirmar } from './dialogos.js';
 import { toggleSort, sortRows, opcionesValores, matchValor,
          initFiltrosMulti, pasaMulti, limpiarFiltrosMulti, setF, ordenValido } from './tabla.js';
+import { abrirFiltroColumna } from '../../shared/filtros-tablas.js?v=3';
 import { activarGrilla, adaptadorCols, repintarGrilla } from './grilla.js';
 import { montarVirtual, soltarVirtual } from './tabla-virtual.js';
 import { anchoDeTexto } from './anchos-cols.js';
@@ -73,6 +74,9 @@ const CAMPOS_SIEMPRE_HAB = new Set(['ot', 'operario', 'comentario']);
 const _FS = typeof window !== 'undefined' && window.CIWFiltros;
 const _lf = (k, d) => _FS ? _FS.leer('lotes:movimientos:' + k, d) : d;
 const _gf = (k, v) => { if (_FS) _FS.guardar('lotes:movimientos:' + k, v); };
+const _cabMov=new Map(Object.entries(_lf('columnas',{})||{}).map(([k,v])=>[k,new Set(Array.isArray(v)?v:[])]));
+const _valorCab=v=>String(v??'').trim();
+const _guardarCab=()=>_gf('columnas',Object.fromEntries([..._cabMov].map(([k,v])=>[k,[...v]])));
 let sortMov = ordenValido(_lf('orden', null), { key: 'fecha', dir: -1 });
 
 const CAMPOS_FLT_MOV = [
@@ -355,7 +359,7 @@ export function renderMovimientos(opciones){
     const q = _movFiltBusca.toLowerCase();
     rows = rows.filter(m => String(m.lote ?? '').toLowerCase().includes(q));
   }
-  rows = rows.filter(m => pasaMulti(m, _descMov));
+  rows = rows.filter(m => pasaMulti(m, _descMov)&&[..._cabMov].every(([k,sel])=>sel.has(_valorCab(m[k]))));
 
   /* ordenar */
   rows = sortRows(rows, sortMov);
@@ -408,6 +412,8 @@ export function renderMovimientos(opciones){
   t.querySelectorAll('th[data-k]').forEach(th => {
     const k = th.dataset.k;
     if (sortMov.key === k) th.innerHTML += `<span class="arrow">${sortMov.dir > 0 ? '▲' : '▼'}</span>`;
+    const b=document.createElement('button');b.type='button';b.className='ciw-filtro-col';b.dataset.columna=COLS_MOV.find(c=>c.k===k)?.label||k;b.title='Filtrar '+b.dataset.columna;b.setAttribute('aria-label',b.title);b.setAttribute('aria-expanded','false');b.setAttribute('aria-haspopup','dialog');b.classList.toggle('ciw-filtro-activo',_cabMov.has(k));th.append(b);
+    b.onclick=e=>{e.preventDefault();e.stopPropagation();const opciones=[...new Set(allMovEnrich.filter(movVisible).map(m=>_valorCab(m[k])))].sort((a,b)=>a.localeCompare(b,'es',{numeric:true}));abrirFiltroColumna(b,{label:b.dataset.columna,opciones,seleccion:_cabMov.get(k),onSort:dir=>{sortMov.key=k;sortMov.dir=dir;_gf('orden',sortMov);renderMovimientos();},onApply:sel=>{if(sel===null)_cabMov.delete(k);else _cabMov.set(k,sel);_guardarCab();renderMovimientos();}});};
     th.onclick = () => { toggleSort(sortMov, k); _gf('orden', sortMov); renderMovimientos(); };
   });
 
@@ -703,7 +709,7 @@ export function renderMovimientos(opciones){
   });
 
   $('btnLimpiarFltMov').addEventListener('click', () => {
-    _movFiltBusca = '';
+    _movFiltBusca = '';_cabMov.clear();_guardarCab();
     /* Se borra lo guardado de la pantalla; sub-pestaña y orden no son filtros. */
     if (_FS){ _FS.borrar('lotes:movimientos:'); _gf('sub', _sub); _gf('orden', sortMov); }
     limpiarFiltrosMulti(_descMov, 'buscaMov', _instMov, renderMovimientos);

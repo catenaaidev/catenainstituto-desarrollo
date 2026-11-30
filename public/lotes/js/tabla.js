@@ -17,8 +17,8 @@ export function toggleSort(st, k){ if (st.key===k) st.dir*=-1; else { st.key=k; 
 export function sortRows(rows, st){
   return [...rows].sort((a,b)=>{
     let x=a[st.key], y=b[st.key];
-    if (x==null) return 1; if (y==null) return -1;
-    if (typeof x==='string'&&typeof y==='string') return st.dir * x.localeCompare(y,'es');
+    if(x==null||x==='')return y==null||y===''?0:1;if(y==null||y==='')return -1;
+    if (typeof x==='string'&&typeof y==='string') return st.dir * x.localeCompare(y,'es',{numeric:true,sensitivity:'base'});
     return st.dir * (x-y);
   });
 }
@@ -78,6 +78,17 @@ export function crearFiltroMulti(cfg){
   const foot=document.createElement('div'); foot.className='mfilt-foot';
   const limpiar=document.createElement('button'); limpiar.type='button'; limpiar.textContent='Limpiar';
   foot.appendChild(limpiar);
+  let borrador=null;
+  const aplicarFiltro=document.createElement('button');aplicarFiltro.type='button';aplicarFiltro.textContent='Aplicar';
+  const cancelarFiltro=document.createElement('button');cancelarFiltro.type='button';cancelarFiltro.textContent='Cancelar';
+  const ordenar=document.createElement('div');ordenar.className='mfilt-orden';
+  if(anclado){
+    foot.append(cancelarFiltro,aplicarFiltro);
+    cancelarFiltro.onclick=()=>panel.classList.remove('open');
+    aplicarFiltro.onclick=()=>{const seleccion=borrador||new Set();set.clear();if(!opts.every(o=>seleccion.has(o.val)))for(const v of seleccion)set.add(v);panel.classList.remove('open');borrador=null;cfg.onChange();};
+    if(cfg.onSort)for(const [dir,txt] of [[1,'↑ Orden ascendente'],[-1,'↓ Orden descendente']]){const b=document.createElement('button');b.type='button';b.textContent=txt;b.onclick=()=>{panel.classList.remove('open');cfg.onSort(dir);};ordenar.append(b);}
+    panel.append(ordenar);
+  }
   panel.appendChild(search); panel.appendChild(todas); panel.appendChild(list); panel.appendChild(foot);
   /* En modo anclado el boton no se usa (lo reemplaza el embudo del <th>) y el
      panel se va a <body>; wrap queda suelto y el llamador no lee .el. */
@@ -103,7 +114,7 @@ export function crearFiltroMulti(cfg){
       const cb=document.createElement('input'); cb.type='checkbox'; cb.checked=set.has(o.val);
       const span=document.createElement('span'); span.textContent=o.text;
       li.appendChild(cb); li.appendChild(span); list.appendChild(li);
-      cb.addEventListener('change',()=>{ if(cb.checked) set.add(o.val); else set.delete(o.val); actualizar(); cfg.onChange(); });
+      cb.addEventListener('change',()=>{ if(anclado){if(cb.checked)borrador.add(o.val);else borrador.delete(o.val);actualizar();}else{if(cb.checked) set.add(o.val); else set.delete(o.val); actualizar(); cfg.onChange();} });
       opts.push({val:o.val,text:o.text,li,cb});
     }
     firma=firmaDe(nuevas);
@@ -118,7 +129,7 @@ export function crearFiltroMulti(cfg){
       btn.classList.toggle('active', n>0);
     }
     const vis=opts.filter(o=>!o.li.classList.contains('hide'));
-    todasCb.checked=vis.length>0&&vis.every(o=>o.cb.checked);
+    todasCb.checked=vis.length>0&&vis.every(o=>o.cb.checked);todasCb.indeterminate=vis.some(o=>o.cb.checked)&&!todasCb.checked;if(anclado){aplicarFiltro.disabled=!!borrador&&!borrador.size&&opts.length>0;aplicarFiltro.title=aplicarFiltro.disabled?'Seleccioná al menos un valor; Limpiar muestra todos':'';}
   }
   function sync(){ opts.forEach(o=>o.cb.checked=set.has(o.val)); actualizar(); }
   search.addEventListener('input',()=>{
@@ -128,15 +139,15 @@ export function crearFiltroMulti(cfg){
   });
   todasCb.addEventListener('change',()=>{
     const vis=opts.filter(o=>!o.li.classList.contains('hide'));
-    vis.forEach(o=>{ o.cb.checked=todasCb.checked; if(todasCb.checked) set.add(o.val); else set.delete(o.val); });
-    actualizar(); cfg.onChange();
+    vis.forEach(o=>{ o.cb.checked=todasCb.checked; const destino=anclado?borrador:set;if(todasCb.checked) destino.add(o.val); else destino.delete(o.val); });
+    actualizar(); if(!anclado)cfg.onChange();
   });
-  limpiar.addEventListener('click',()=>{ set.clear(); sync(); cfg.onChange(); });
+  limpiar.addEventListener('click',()=>{ if(anclado){panel.classList.remove('open');borrador=null;}set.clear(); sync(); cfg.onChange(); });
   /* Abrir/cerrar es un toggle: volver a apretar el mismo disparador lo cierra.
      `ancla` es el elemento bajo el cual colocarlo y solo lo usa el modo
      anclado; con el boton propio la posicion la resuelve el CSS. */
   function alternarPanel(ancla){
-    const abierto=panel.classList.contains('open');
+    window.CIWColumnas?.cerrar();const abierto=panel.classList.contains('open');
     document.querySelectorAll('.mfilt-panel.open').forEach(p=>p.classList.remove('open'));
     if (abierto) return;
     /* La lista se pone al dia ACA y no en cada render de la vista: es el unico
@@ -144,6 +155,7 @@ export function crearFiltroMulti(cfg){
        suya la primera vez que se lo abre. rebuildSiCambio no crea ni un nodo si
        las opciones no cambiaron. */
     rebuildSiCambio();
+    if(anclado){borrador=new Set(set.size?set:opts.map(o=>o.val));opts.forEach(o=>o.cb.checked=borrador.has(o.val));}
     panel.classList.add('open'); search.value='';
     opts.forEach(o=>o.li.classList.remove('hide')); actualizar();
     /* Posicionar DESPUES de mostrarlo: con display:none el panel mide 0x0 y no

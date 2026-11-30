@@ -105,8 +105,9 @@ export function armarFilas(analisisArray, sortState, filtroFila){
    * puede, alfabetico en espanol si no. */
   lotesEncontrados.sort((a, b) => {
     const na = parseFloat(a), nb = parseFloat(b);
-    if (!isNaN(na) && !isNaN(nb)) return na - nb;
-    return a.localeCompare(b, 'es');
+    const sentido=sortState?.key==='lote'&&sortState.dir===-1?-1:1;
+    if (!isNaN(na) && !isNaN(nb)) return sentido*(na-nb);
+    return sentido*a.localeCompare(b, 'es',{numeric:true});
   });
 
   const key = (sortState && sortState.key) || 'fecha_analisis';
