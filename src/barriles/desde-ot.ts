@@ -16,6 +16,7 @@
  * No se crean barricas nuevas: las que no figuran se informan.
  */
 import { identidad, puedeEscribir } from '../auth';
+import { historialUsos, registrarUso } from './usos-inventario';
 import { json } from '../respuestas';
 import { escribir, leer, snapshotBarriles, type Documento } from './rutas';
 
@@ -90,6 +91,7 @@ export function aplicarCambiosInventario(
   cambios: CambioBarrica[],
   autor: string,
   ahora: number,
+  usosHistoricos: ReadonlyMap<string, number> = new Map(),
 ): ResultadoCambios {
   const res: ResultadoCambios = { aplicadas: [], sinCambio: [], inexistentes: [], viejas: [] };
   const filas = inventario.filter((f): f is Record<string, unknown> => !!f && typeof f === 'object');
@@ -131,6 +133,7 @@ export function aplicarCambiosInventario(
 
     if (c.fecha && txt(fila.fecha) && txt(fila.fecha) > c.fecha) { res.viejas.push(c.num); continue; }
 
+    registrarUso(fila, { estado: c.estado, lote }, c.fecha || fechaDe(ahora), usosHistoricos.get(c.num) ?? 0);
     fila.estado = c.estado;
     fila.lote = lote;
     fila.cosecha = cosecha;
@@ -187,7 +190,7 @@ export async function postOtBarricas(
     }
     const estado = structuredClone(doc.estado);
     const inventario = estado.inventario as unknown[];
-    const r = aplicarCambiosInventario(inventario, cambios, autor, Date.now());
+    const r = aplicarCambiosInventario(inventario, cambios, autor, Date.now(), historialUsos(estado.escaneos));
     if (!r.aplicadas.length) return json(200, { ...r, version: doc.version });
 
     const nuevo: Documento = { version: doc.version + 1, estado };
