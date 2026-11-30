@@ -48,8 +48,8 @@ async function escribirEnLotes(env: Env, quien: Identidad, lote: string, campos:
     let res: 'creado'|'actualizado';
     const antes = ex ? idDe(ex) : null;
     if (ex) {
-      if (CAMPOS_ID.every(k => txt(ex[k]) === campos[k])) return 'sin_cambios';
-      for (const k of CAMPOS_ID) ex[k] = campos[k]; res = 'actualizado';
+      if (Object.keys(campos).every(k => txt(ex[k]) === campos[k])) return 'sin_cambios';
+      for (const k of Object.keys(campos)) ex[k] = campos[k]; res = 'actualizado';
     } else {
       lotes.push({ lote: Number(lote), ...campos, litros_actuales: 0, cap50: null, cap200: null, cap225: null, cap500: null, vasija_grande: null }); res = 'creado';
     }
@@ -70,7 +70,7 @@ async function escribirEnLotes(env: Env, quien: Identidad, lote: string, campos:
 
 function camposDe(b: Record<string, unknown>) {
   const c = esObj(b.campos) ? b.campos : {};
-  const out = Object.fromEntries(CAMPOS_ID.map(k => [k, txt(c[k])])) as Record<string, string>;
+  const out = Object.fromEntries(CAMPOS_ID.filter(k => k !== 'lote_sistema' || Object.hasOwn(c, k)).map(k => [k, txt(c[k])])) as Record<string, string>;
   if (out.organico_convencional && !['Orgánico','Convencional'].includes(out.organico_convencional)) throw new SyntaxError('ORGÁNICO / CONVENCIONAL admite Orgánico o Convencional.');
   if (out.origen && !['Uva','Vino'].includes(out.origen)) throw new SyntaxError('ORIGEN admite Uva o Vino.');
   return out;
@@ -151,7 +151,7 @@ export async function rutasV6(req: Request, env: Env, ctx: ExecutionContext, sub
         if (ya) return r(409, { error: `El lote ${lote} ya está en Vendimia.`, periodo_id: ya.periodo_id });
         if (b.nuevo === true && enLotes) return r(409, { error: `El lote ${lote} ya existe en Lotes. Elegilo de la lista para recuperar sus datos.`, siguiente: await siguienteNumero(env, 2000 + Number(lote.slice(0, 2)), doc) });
         periodo = crypto.randomUUID();
-        const info = { ...campos, precarga: { confirmada: false, creada: ahoraBodega(env.TZ_BODEGA) } };
+        const info = { ...(enLotes && !Object.hasOwn(campos, 'lote_sistema') ? { lote_sistema: txt(enLotes.lote_sistema) } : {}), ...campos, precarga: { confirmada: false, creada: ahoraBodega(env.TZ_BODEGA) } };
         try {
           await env.DB.batch([
             env.DB.prepare('INSERT INTO vend_periodos(id,nombre,anio,desde,autor) VALUES(?,?,?,?,?)').bind(periodo, `Lote ${lote} · ${periodo.slice(0, 8)}`, 2000 + Number(lote.slice(0, 2)), hoyBodega(env), autor),
@@ -180,7 +180,7 @@ export async function rutasV6(req: Request, env: Env, ctx: ExecutionContext, sub
       let lotesRes = '';
       if (b.confirmar === true) {
         const lid = await identidad(req, env, ctx, 'lotes');
-        const cambia = !enLotes || CAMPOS_ID.some(k => txt(enLotes[k]) !== campos[k]);
+        const cambia = !enLotes || Object.keys(campos).some(k => txt(enLotes[k]) !== campos[k]);
         if (cambia && !puedeEscribir(lid)) return r(403, { error: enLotes ? 'Para corregir la Información ID de un lote existente necesitás permiso de edición en Lotes. Pedíselo a un administrador.' : 'Para dar de alta el lote en Lotes necesitás permiso de edición en Lotes.' });
         lotesRes = cambia ? await escribirEnLotes(env, lid!, lote, campos) : 'sin_cambios';
         info.precarga = { ...info.precarga, confirmada: true, confirmo: autor, fecha: ahoraBodega(env.TZ_BODEGA) };

@@ -21,10 +21,11 @@ export const leer=(s,i,ref)=>celda(s,i,ref)?.v?.v??'';
 export function poner(snapshot,sheet,ref,value,{sustituirFormula=false}={}){const cell=celda(snapshot,sheet,ref);if(!cell)throw Error('Celda original no disponible: '+ref);if(cell.v.f&&!sustituirFormula)throw Error('No se modifica una fórmula: '+ref);delete cell.v.f;delete cell.v.m;if(value===''||value===null)delete cell.v.v;else{cell.v.v=value;cell.v.m=String(value);}return snapshot;}
 const serial=s=>s?Math.round(Date.parse(s+'T00:00:00Z')/86400000)+25569:'';
 const iso=n=>typeof n==='number'?new Date((n-25569)*86400000).toISOString().slice(0,10):'';
-export function inicializar(seed,id,{ing={},info={},ot=null}={}){
+export function inicializar(seed,id,{ing={},info={},ot=null,usuario=""}={}){
  const s=structuredClone(seed);for(const g of grupos(id))for(const f of g.fields){const c=celda(s,g.sheet,f.ref);if(!c)continue;const v=f.type==='check'?(f.asText?String(c.v.v||'☐ '+f.label).replace(/^☑/,'☐'):id.includes('desvin')?'':false):'';poner(s,g.sheet,f.ref,v,{sustituirFormula:g.sheet===0&&['C2','C8'].includes(f.ref)});}
  if(id.includes('desvin')){if(!ot)throw Error('Seleccioná una orden real antes de preparar el documento.');const d=ot.datos||{};for(const [ref,v] of Object.entries({B5:serial((d.fecha||ing.recepcion||'').slice(0,10)),C5:Number((d.fecha||ing.recepcion||'').slice(0,4))||'',G5:ot.numero,B8:ing.lote,C8:info.id_texto||ing.nombre_lote||ing.variedad||'',C16:ot.vasija,D16:String(d.unidad||'').toLowerCase()==='l'?(d.cantidad??''):'',E16:d.destino||'',B54:ot.aprobada_por||''}))poner(s,0,ref,v);poner(s,1,'I5',ot.numero);}
  else{const b=id.includes('blanco'), d=info.recepcion_detalle||{};for(const [ref,v] of Object.entries({C2:serial(ing.recepcion),C3:[info.variedad||ing.variedad,info.id_texto||ing.nombre_lote].filter(Boolean).join(' · '),[b?'L3':'K3']:d.ot||'',[b?'H2':'G2']:d.turno||'',A6:info.organico_convencional==='Convencional',[b?'F6':'E6']:info.organico_convencional==='Orgánico',...(b?{K21:'Primer camión:    Segundo camión:'}:{})}))poner(s,0,ref,v);}
+ if(usuario)for(const g of grupos(id))for(const f of g.fields)if(/^(emit[ií]o|emiti[oó]|responsable)(?:$|[\s:*])/i.test(f.label)&&!f.locked&&celda(s,g.sheet,f.ref)&&!celda(s,g.sheet,f.ref).v.f)poner(s,g.sheet,f.ref,usuario);
  // El listado de clones del original de blanco es una referencia, no datos de ejecución.
  return s;
 }

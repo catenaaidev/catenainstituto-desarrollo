@@ -13,7 +13,7 @@
 (function (g) {
   'use strict';
 
-  var NOMBRES = { prensas: 'Prensas', barriles: 'Barriles', lotes: 'Lotes', vendimia: 'Vendimia', ordenes: 'Órdenes de trabajo' };
+  var NOMBRES = { prensas: 'Prensas', barriles: 'Barricas', lotes: 'Lotes', vendimia: 'Vendimia', ordenes: 'Órdenes de trabajo' };
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) {
@@ -86,7 +86,40 @@
     if (modulo === 'barriles' && ['inventario','consulta'].includes(vista)) return 'inventario';
     return '';
   }
-  g.CIBarra = { html: html, centroDeVista: centroDeVista, menuConfiguracion: menuConfiguracion };
+  // La consulta tiene su propia pestaña. Nunca reconstruye ni guarda el formulario
+  // de confirmación: vuelve a la instancia viva exacta, identificada por un UUID.
+  var CLAVE_CONSULTA = 'ciw.consulta-ot.v1';
+  function consultaValida(c) {
+    return c && typeof c.token === 'string' && /^[a-f0-9-]{36}$/.test(c.token) &&
+      typeof c.id === 'string' && c.id.length > 0 && c.id.length <= 200 && !/[\x00-\x1f\x7f]/.test(c.id);
+  }
+  function leerConsulta(search, storage) {
+    var p = new URLSearchParams(search || '');
+    if (p.has('ciw_consulta') || p.has('ciw_ot')) {
+      var c = { token: p.get('ciw_consulta'), id: p.get('ciw_ot') };
+      if (!consultaValida(c)) { try { storage.removeItem(CLAVE_CONSULTA); } catch (_) {} return null; }
+      try { storage.setItem(CLAVE_CONSULTA, JSON.stringify(c)); } catch (_) {}
+      return c;
+    }
+    try { var guardada = JSON.parse(storage.getItem(CLAVE_CONSULTA)); return consultaValida(guardada) ? guardada : null; }
+    catch (_) { return null; }
+  }
+  function urlReabrirOT(c) {
+    return consultaValida(c) ? '/lotes/?orden=' + encodeURIComponent(c.id) + '&volver=' + encodeURIComponent('/ordenes/?v=pendientes') : '/ordenes/';
+  }
+  function volverConsulta(c, w) {
+    if (!consultaValida(c)) return false;
+    try {
+      var origen = w.opener;
+      if (!origen || origen.closed || origen.location.origin !== w.location.origin) return false;
+      if (!origen.document.querySelector('#overlay[open] #otcRaiz [data-ciw-ot-token="' + c.token + '"]')) return false;
+      origen.focus();
+      try { w.close(); } catch (_) {}
+      return true;
+    } catch (_) { return false; }
+  }
+  g.CIBarra = { html: html, centroDeVista: centroDeVista, menuConfiguracion: menuConfiguracion,
+    leerConsulta: leerConsulta, urlReabrirOT: urlReabrirOT, volverConsulta: volverConsulta };
   if (!g.document) return;   // tests: solo se exporta el armado
   var d = g.document;
 
@@ -124,7 +157,11 @@
     '@media print{.ciw-ajustes{display:none!important}}' +
     '@media (max-width:760px){#ciw-barra{flex-wrap:wrap}#ciw-barra .aqui{min-height:44px;display:inline-flex;align-items:center;box-sizing:border-box}#ciw-barra .sep{flex-shrink:0}}' +
     '@media (prefers-reduced-motion:reduce){#ciw-barra a{transition:none}}' +
-    '@media print{#ciw-barra{display:none}}';
+    '#ciw-volver-ot{display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px;padding:8px 16px;background:#f8edf1;color:#603048;font:13px/1.4 system-ui,sans-serif;border-bottom:1px solid #e3c9d3;box-sizing:border-box}' +
+    '#ciw-volver-ot button{border:1px solid #8d1c43;border-radius:7px;background:#8d1c43;color:#fff;padding:8px 14px;min-height:36px;font:600 13px system-ui,sans-serif;cursor:pointer}' +
+    '#ciw-volver-ot button:focus-visible{outline:2px solid #8d1c43;outline-offset:3px}' +
+    '@media(max-width:760px){#ciw-volver-ot button{min-height:44px}}' +
+    '@media print{#ciw-barra,#ciw-volver-ot{display:none!important}}';
 
   var est = d.createElement('style');
   est.textContent = css;
@@ -140,6 +177,31 @@
     if (e.key !== 'Escape') return;
     d.querySelectorAll('.ciw-ajustes[open]').forEach(function(menu) { menu.open = false; menu.querySelector('summary').focus(); });
   });
+  // También se ejecuta en el portal, que no tiene window.CIW al cargar.
+  function montarConsulta() {
+    var storage;
+    try { storage = g.sessionStorage; } catch (_) {}
+    var c = leerConsulta(g.location.search, storage);
+    if (!c || d.getElementById('ciw-volver-ot')) return;
+    var franja = d.createElement('div');
+    franja.id = 'ciw-volver-ot';
+    franja.setAttribute('role', 'region');
+    franja.setAttribute('aria-label', 'Consulta desde una orden de trabajo');
+    franja.innerHTML = '<button type="button">← Volver a la OT</button><span role="status">Consulta auxiliar · La confirmación original sigue en su pestaña.</span>';
+    var boton = franja.querySelector('button'), aviso = franja.querySelector('span');
+    boton.addEventListener('click', function() {
+      if (volverConsulta(c, g)) {
+        aviso.textContent = 'Si esta pestaña no se cerró, cambiá a la pestaña original de la OT. No se recargó el formulario.';
+        return;
+      }
+      if (!g.confirm('No se encontró la confirmación original abierta. Reabrir la OT no recupera los datos no guardados. ¿Reabrir la orden?')) return;
+      try { storage.removeItem(CLAVE_CONSULTA); } catch (_) {}
+      g.location.assign(urlReabrirOT(c));
+    });
+    d.body.insertBefore(franja, d.body.firstChild);
+  }
+  if (d.readyState === 'loading') d.addEventListener('DOMContentLoaded', montarConsulta);
+  else montarConsulta();
   if (!g.CIW) return;
   var ctx = g.CIW || {};
   if (/[?&]orden=/.test(g.location.search || '')) ctx = Object.assign({}, ctx, { enOrden: true });
