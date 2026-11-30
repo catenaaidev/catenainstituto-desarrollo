@@ -31,7 +31,7 @@ import { ordenarLotesOc, OC_ORDEN_INICIAL, ciclarOrdenOc } from './orden-correcc
 import { queryAnios } from './selector-anios.js';
 import { proponerNumero, chipCarpeta, cablearChipsCarpeta, imprimirYGuardar } from './guardar-ot.js';
 import { avisar, confirmar, pedir } from './dialogos.js';
-import { modoPorDefecto, armarOrdenGuardada, lotesPendientes } from './orden-correccion-guardada.js';
+import { modoPorDefecto, armarOrdenGuardada, lotesPendientes, tomarEditarOrden } from './orden-correccion-guardada.js';
 import { claveVasija, dosisDesdeUnidad, aplicarManuales } from './orden-correccion-manual.js';
 import { ETIQUETA_FUERA, activablesDe, ordenConActivables, diferenciaDosificable } from './orden-correccion-activables.js';
 import { urlVolver } from './modo-ordenes.js';
@@ -1332,6 +1332,13 @@ export async function renderOrdenCorreccion(){
 
   /* N° de orden: ver _sembrarOc arriba. */
   cablearChipsCarpeta($('ocHojaCab'), () => _sembrarOc(true));
+  /* Editar una orden pendiente (desde Ordenes de trabajo): se vuelve a esta hoja
+   * con SU numero fijo; al imprimir, _ocGuardarOrden pregunta si la reemplaza. */
+  const editarNum = tomarEditarOrden(window.sessionStorage);
+  if (editarNum){
+    _ocPonerNro(editarNum); _ocNumAuto = false; _ocNumFijo = true;
+    avisar('Editando la orden ' + editarNum + ': ajustá la hoja e imprimila de nuevo para reemplazarla.', { tipo: 'ok' });
+  }
   _sembrarOc(false);
 
   /* Imprimir */

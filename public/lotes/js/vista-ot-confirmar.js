@@ -33,6 +33,7 @@ import { estaPendiente, codigoLote } from './mermas.js';
 import { esEjecutado } from './ot-movimientos.js';
 import { hoyLocalISO } from './fechas.js';
 import { accesosConfirmacionOT } from './ciw-accesos-ot.js';
+import { cambiosBarricas, compararConInventario, textoResultado } from './ot-barricas.js';
 
 const hoyISO = () => hoyLocalISO();
 const fmtL = v => v == null ? '—' : Number(v).toLocaleString('es-AR', { maximumFractionDigits: 1 }) + ' L';
@@ -841,6 +842,57 @@ function _refrescarFila(st, k){
   if (va && document.activeElement !== va) va.value = it.despues.vasija_actual || '';
 }
 
+/* Cambios que esta OT le hace al Inventario de barriles: salen de los
+ * escaneos del Mapa con el numero de la OT y de las barricas merma, solo de
+ * los lotes que se aplican. Una OT sin eso no toca el Inventario. */
+function _cambiosInventario(st, ks){
+  const items = ks.map(k => st.propuesta.items[k]);
+  const lotes = new Set(items.map(it => codigoLote(it.lote)));
+  return cambiosBarricas((st.mapa && st.mapa.escaneos_ot) || [], items, lotes);
+}
+
+/* Accesos al Inventario y a Lotes que vuelven a esta misma OT (parametro
+ * `volver`: la pestana de Lotes sigue abierta, esto es un respaldo). */
+function _accesosInventarioHTML(st){
+  const volver = encodeURIComponent('/lotes/?ot=' + encodeURIComponent(st.ot.ot) + '#ordenes');
+  const roles = (window.CIW && window.CIW.modulos) || {};
+  const link = (url, txt) => `<a href="${escA(url)}" target="_blank" rel="noopener noreferrer">${esc(txt)}</a>`;
+  const l = [];
+  if (roles.barriles) l.push(link('/barriles/?volver=' + volver + '#' + (roles.barriles === 'admin' ? 'inventario' : 'consulta'), 'Inventario'));
+  l.push(link('/lotes/?ot=' + encodeURIComponent(st.ot.ot) + '#lotes', 'Lotes'));
+  return `<p class="otc-accesos" style="margin:10px 0 0;font-size:13px;color:var(--muted)">Ver en: ${l.join(' · ')} <small>(se abren en otra pestaña; esta OT te espera acá)</small></p>`;
+}
+
+/* El Inventario hoy vs como quedara: se consulta por numero de barrica. */
+async function _pintarInventario(st, cambios){
+  const box = $('otcInv');
+  if (!box) return;
+  if (!cambios.length){
+    box.innerHTML = '<span style="color:var(--muted)">Esta OT no indica barricas por número (solo tanques): el Inventario no cambia.</span>';
+    return;
+  }
+  const m = await leerMapa([], cambios.map(c => c.num), st.ot.ot);
+  if (!$('otcInv') || st.paso !== 2) return;
+  const filas = compararConInventario(cambios, m && m.por_num);
+  const marca = { cambia: 'cambia', igual: 'ya está así', inexistente: 'no figura: se avisa', desconocido: '?' };
+  box.innerHTML = `<table class="otc-vac"><thead><tr><th>Barrica</th><th>Hoy en Inventario</th><th>Quedará</th><th></th></tr></thead><tbody>${
+    filas.map(f => `<tr><td>${esc(f.num)}</td><td>${f.hoy == null ? '—' : esc(f.hoy)}</td><td>${esc(f.quedara)}${f.estado === 'MERMO' ? ' · ' + esc(f.litros) + ' L' : ''}</td>
+      <td class="${f.estadoCmp === 'cambia' ? 'otc-difiere' : 'otc-coincide'}">${esc(marca[f.estadoCmp])}</td></tr>`).join('')
+  }</tbody></table>`;
+}
+
+async function _enviarInventario(st){
+  try {
+    const r = await fetch(API + '/ot-barricas', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ot_n: st.ot.ot, cambios: st.cambiosInv }),
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) return { ok: false, texto: (d.detalles && d.detalles.join(' ')) || d.error || ('Error ' + r.status) };
+    return { ok: true, texto: textoResultado(d) };
+  } catch (e) { return { ok: false, texto: 'Sin conexión con el servidor.' }; }
+}
+
 function _paso2(st){
   // Un corte es todo-o-nada: aplicar los origenes sin el lote del corte (o al
   // reves) hace contar el vino dos veces. Si algun item del corte esta
@@ -863,11 +915,16 @@ ${accesosConfirmacionOT(window.CIW)}
 ${avisoCorte}
 <div class="otc-scroll"><table class="otc-tabla"><thead><tr><th>Lote</th><th>Antes</th><th>Después</th><th>Litros</th><th>Merma</th><th></th></tr></thead>
 <tbody>${filas}</tbody></table></div>
+<div style="margin-top:12px"><b>Inventario de barriles</b> <span style="color:var(--muted);font-size:13px">— al aplicar, estas barricas se actualizan solas en el Inventario.</span>
+  <div id="otcInv" style="margin-top:6px;font-size:13px">Consultando el Inventario…</div></div>
+${_accesosInventarioHTML(st)}
 <div class="msg err" id="otcErr2" style="display:none;margin-top:10px"></div>
 <div style="margin-top:18px;display:flex;gap:8px;justify-content:flex-end">
   <button class="btn" id="otcVolver">← Volver</button>
   <button class="btn primary" id="otcAplicar">${esc(_textoAplicar(st))}</button>
 </div></div>`);
+
+  _pintarInventario(st, _cambiosInventario(st, _aplicables(st)));
 
   const box = $('otcRaiz');
   box.addEventListener('input', ev => {
@@ -926,6 +983,8 @@ async function _aplicar(st){
     // tocar" (I1: en un corte es todo o nada, _aplicables ya lo resuelve).
     const ks = _aplicables(st);
     const aplicar = new Set(ks.map(k => st.propuesta.items[k].lote));
+    // Lo que esta OT le hace al Inventario de barriles (se envia despues de guardar Lotes).
+    st.cambiosInv = _cambiosInventario(st, ks);
 
     // M2: confirmar a sabiendas si algun lote que se va a aplicar quedo sin
     // litros medidos (no se toca: ver aplicarPropuesta/recalcularItem).
@@ -1011,12 +1070,28 @@ async function _aplicar(st){
   // haga falta esperar a que alguien abra Mermas y apriete 🔄. Sin esperar:
   // no bloquea el cierre de este overlay por una lectura de red.
   refrescarMapaMermas();
-  if (st.faltan.length){
-    mostrarOverlay(`<h3 style="margin:0 0 14px">✓ ${esc(st.ot.ot)} confirmada</h3>
-<div class="msg err">Algunos movimientos de esta OT ya no están en la tabla (¿los borraron?). La OT quedó confirmada igual.</div>
-<div style="margin-top:18px;text-align:right"><button class="btn primary" id="otcCerrar">Entendido</button></div>`);
-    $('otcCerrar').addEventListener('click', () => cerrarOverlay());
-    return;
-  }
+  // Lotes ya esta guardado: ahora el Inventario de barriles, en el mismo paso.
+  // Si falla no se deshace nada de Lotes: se avisa y se puede reintentar.
+  if (st.cambiosInv && st.cambiosInv.length) st.invResultado = await _enviarInventario(st);
+  if (st.faltan.length || st.invResultado) return _cierreOT(st);
   cerrarOverlay();
+}
+
+/* Pantalla final: lo que quedo y, si el Inventario no se actualizo, el reintento. */
+function _cierreOT(st){
+  const inv = st.invResultado;
+  mostrarOverlay(`<h3 style="margin:0 0 14px">✓ ${esc(st.ot.ot)} confirmada</h3>
+${st.faltan.length ? '<div class="msg err">Algunos movimientos de esta OT ya no están en la tabla (¿los borraron?). La OT quedó confirmada igual.</div>' : ''}
+${inv ? `<div class="msg ${inv.ok ? 'ok' : 'err'}" style="margin-top:8px">${inv.ok ? esc(inv.texto)
+  : 'Lotes quedó guardado, pero el Inventario de barriles NO se actualizó: ' + esc(inv.texto)}</div>` : ''}
+<div style="margin-top:18px;display:flex;gap:8px;justify-content:flex-end">
+  ${inv && !inv.ok ? '<button class="btn" id="otcReinv">Reintentar actualizar Inventario</button>' : ''}
+  <button class="btn primary" id="otcCerrar">Entendido</button></div>`);
+  $('otcCerrar').addEventListener('click', () => cerrarOverlay());
+  const re = $('otcReinv');
+  if (re) re.addEventListener('click', async () => {
+    re.disabled = true;
+    st.invResultado = await _enviarInventario(st);
+    _cierreOT(st);
+  });
 }

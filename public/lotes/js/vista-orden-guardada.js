@@ -44,9 +44,9 @@ async function _ejecutarOAnular(id, { anular, alCambiar }){
 
   const accion = anular ? anularOrdenHoja : marcarEjecutada;
   const op = anular
-    ? { titulo: 'Anular la orden ' + o.ot,
-        texto: 'La orden queda anulada (no se borra). No se registra nada en Análisis.',
-        si: 'Anular', no: 'Cancelar', peligro: true }
+    ? { titulo: 'Eliminar la orden ' + o.ot,
+        texto: 'La orden sale de las pendientes y queda anulada en Órdenes de trabajo → Historial (con quién y cuándo). No se registra nada en Análisis.',
+        si: 'Eliminar', no: 'Cancelar', peligro: true }
     : { titulo: 'Marcar ejecutada ' + o.ot,
         texto: o.tipo === 'agregados'
           ? 'Se anotan en Análisis las dosis de este papel.'
@@ -104,13 +104,20 @@ export async function guardarOrdenHojaConfirmando(orden){
 /** Cablea los clics de la cabecera pintada por htmlCabeceraOrden dentro de
  *  `cont`. `reimprimir()` arma de nuevo el papel; `alCambiar()` repinta la
  *  vista tras ejecutar/anular (se haya guardado o se haya deshecho). */
-export function cablearCabeceraOrden(cont, id, { reimprimir, alCambiar } = {}){
+export function cablearCabeceraOrden(cont, id, { reimprimir, alCambiar, editar } = {}){
   if (!cont) return;
   cont.addEventListener('click', e => {
     const btn = e.target.closest('[data-oha]');
     if (!btn) return;
     const accion = btn.dataset.oha;
     if (accion === 'reimprimir'){ if (reimprimir) reimprimir(); return; }
+    if (accion === 'editar'){
+      const o = ordenHojaPorId(entornoOT().datos(), id);
+      // Solo una pendiente se edita (otra PC pudo ejecutarla o anularla).
+      if (!o || o.estado !== 'pendiente'){ avisar('La orden ya no está pendiente: no se puede editar.', { tipo: 'mal' }); if (alCambiar) alCambiar(); return; }
+      if (editar) editar(o);
+      return;
+    }
     if (accion === 'ejecutar') _ejecutarOAnular(id, { anular: false, alCambiar });
     else if (accion === 'anular') _ejecutarOAnular(id, { anular: true, alCambiar });
   });

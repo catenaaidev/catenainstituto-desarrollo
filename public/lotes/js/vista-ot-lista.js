@@ -33,6 +33,7 @@ import { abrirConfirmarOT } from './vista-ot-confirmar.js';
 import { fmtFecha, hoyLocalISO } from './fechas.js';
 import { hayCorrecciones, renderCorreccionesOT } from './vista-ot-correcciones.js';
 import { urlVolver } from './modo-ordenes.js';
+import { accionesOT } from './ot-acciones.js';
 
 let _elegida = null;          // id de la OT abierta en la hoja
 let _soloPendientes = true;
@@ -195,7 +196,8 @@ function _pintarCab(ot){
   const id = ot.id;
   // Se borra cualquier OT pendiente que todavía no cambió litros ni envases;
   // una ya aplicada se deshace desde Movimientos → Historial.
-  const borrable = !esEjecutado(ot) && (mu || (edit && !planDeshacer(DATOS(), ot).aplicada));
+  const acc = accionesOT({ ejecutada: esEjecutado(ot), sinMovimientos: mu, aplicada: !mu && planDeshacer(DATOS(), ot).aplicada });
+  const borrable = acc.eliminar;
   const textoEdit = mu
     ? 'Escribí sobre la hoja: la tabla de muestras y los pasos se guardan solos.'
     : 'Escribí sobre la hoja para cambiar pasos, casilleros y título (solo cambia el papel).';
@@ -203,15 +205,22 @@ function _pintarCab(ot){
     `<span><b>${esc(ot.ot)}</b> · ${edit ? textoEdit : 'OT ejecutada: solo lectura.'}</span>` +
     '<span class="otl-botones">' +
       (edit && tieneTextosPropios(ot) ? '<button class="btn" id="otlPlantilla" title="Descartar todo lo escrito sobre la hoja de esta OT">↺ Volver al original</button>' : '') +
-      (edit && !mu ? '<button class="btn" id="otlEditar" title="Corregir el N°, lotes, vasijas, destino o lote del corte de esta OT pendiente">✎ Editar</button>' : '') +
+      (acc.editar ? '<button class="btn" id="otlEditar" title="' + (mu ? 'Escribí sobre la hoja: la tabla de muestras y los pasos se guardan solos' : 'Corregir el N°, lotes, vasijas, destino o lote del corte de esta OT pendiente') + '">✎ Editar</button>' : '') +
       (edit ? '<button class="btn" id="otlConfirmar">✓ Confirmar</button>' : '') +
-      (borrable ? '<button class="btn danger" id="otlBorrar" title="Borrar esta orden pendiente">🗑 Borrar</button>' : '') +
+      (borrable ? '<button class="btn danger" id="otlBorrar" title="Eliminar esta orden pendiente">🗑 Eliminar</button>' : '') +
       '<button class="btn primary" id="otlImprimir">🖨 Imprimir</button>' +
     '</span>';
   $('otlImprimir').addEventListener('click', () => _imprimir(id));
   if ($('otlEditar')) $('otlEditar').addEventListener('click', () => {
     const o = _otViva(id);
-    if (o) abrirEditarOT(o, () => _cb.onCambio());
+    if (!o) return;
+    // Muestras: no hay formulario, se escribe sobre la hoja.
+    if (esSinMovimientos(o)){
+      const c = $('otlDer') && $('otlDer').querySelector('[contenteditable="true"], input, textarea');
+      if (c) c.focus();
+      return;
+    }
+    abrirEditarOT(o, () => _cb.onCambio());
   });
   if ($('otlConfirmar')) $('otlConfirmar').addEventListener('click', () => {
     const o = _otViva(id);
@@ -229,8 +238,8 @@ function _pintarCab(ot){
       : 'Está pendiente: se borra la OT con ' + (n === 1 ? 'su movimiento' : 'sus ' + n + ' movimientos') +
         '. No cambió litros ni envases.' +
         (creados.length ? '\n\n' + (creados.length > 1 ? 'Los lotes ' + creados.join(', ') + ' que creó esta OT NO se borran.' : 'El lote ' + creados[0] + ' que creó esta OT NO se borra.') : '');
-    if (!await confirmar({ titulo: 'Borrar la ' + ot.ot, texto,
-      si: 'Borrar', no: 'Cancelar', peligro: true })) return;
+    if (!await confirmar({ titulo: 'Eliminar la ' + ot.ot, texto,
+      si: 'Eliminar', no: 'Cancelar', peligro: true })) return;
     const o = _otViva(id);
     if (!o || esEjecutado(o) || (!esSinMovimientos(o) && planDeshacer(DATOS(), o).aplicada)) {
       avisar('La OT ya no se puede eliminar: verificá su estado actual.', { tipo: 'mal' });

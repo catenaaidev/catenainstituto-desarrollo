@@ -33,6 +33,6 @@ describe('leerBorrador', () => {
 
 it('resumenBorrador dice numero y lotes', () => {
   expect(resumenBorrador({ tipo: 'corte', cab: { numero: '0951' }, lotes: [{ lote: '26210' }, { lote: '26211' }] }))
-    .toBe('Corte · N° 0951 · lotes 26210, 26211');
+    .toBe('Corte · N° 0951 (provisorio) · lotes 26210, 26211');
   expect(resumenBorrador({ tipo: 'emitir', cab: {}, lotes: [] })).toBe('OT sin número · sin lotes');
 });

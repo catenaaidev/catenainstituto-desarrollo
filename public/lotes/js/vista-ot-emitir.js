@@ -19,7 +19,7 @@ import { esOrganico } from './envases.js';
 import { abrirCorteOT } from './vista-ot-corte.js';
 import { hoyLocalISO } from './fechas.js';
 import { fechaOHoy } from './ot-lista.js';
-import { proponerNumero, chipCarpeta, cablearChipsCarpeta, imprimirYGuardar } from './guardar-ot.js';
+import { proponerNumero, resolverNumeroAlGuardar, chipCarpeta, cablearChipsCarpeta, imprimirYGuardar } from './guardar-ot.js';
 import { listarSerie, ultimoVisto } from './carpeta-ot.js';
 import { numeroUsado, numeroDeNombre, siguienteNumero, numerosWeb, normalizarNumero } from './numero-ot.js';
 import { tanqueDelLote, tanquesDelLote, sumaLitros, detalleSuma, nombreTanque, origenSinMapa } from './ot-vasijas.js';
@@ -590,7 +590,7 @@ function _abrirFormulario(onListo, borrador, editar, plantillaInicial){
 <h3 style="margin:0 0 14px">${editar ? '✎ Editar la OT ' + esc(editar.ot) : '➕ Emitir orden de trabajo de trasiego'}</h3>
 <div style="display:grid;grid-template-columns:auto 1fr;gap:10px 12px;align-items:center">
   <label>Plantilla</label><select class="txt" id="otePlantilla"${editar ? ' disabled' : ''}>${opts}</select>
-  <label>N° de OT</label><div><input class="txt" id="oteNumero" value="${escA(numero)}"> ${chipCarpeta('principal')}</div>
+  <label title="Un borrador no ocupa número: el definitivo se asigna al emitir">N° de OT <small style="color:var(--muted)">(provisorio)</small></label><div><input class="txt" id="oteNumero" value="${escA(numero)}"> ${chipCarpeta('principal')}</div>
   <label for="oteFecha">Fecha programada</label><input class="txt" type="date" id="oteFecha" value="${escA(hoy)}" title="Vacío = hoy">
   <label id="oteDestinoLbl">Tanque destino</label><input class="txt" id="oteDestino" placeholder="vacío = 'Tanque pulmón: ____'">${_dlDestinosExternos()}
   <label id="oteMuestraLbl" for="oteMuestra" style="display:none">Muestra</label><input class="txt" id="oteMuestra" value="${escA(MUESTRA_POR_DEFECTO)}" style="display:none" title="Va en todas las filas; después se corrige fila por fila sobre la hoja">
@@ -670,7 +670,7 @@ function _abrirFormulario(onListo, borrador, editar, plantillaInicial){
     fijarAlCambiarSesion(null);
     cerrarOverlay();
   });
-  $('oteEmitir').addEventListener('click', () => _emitir(onListo));
+  $('oteEmitir').addEventListener('click', () => _emitir(onListo, () => numeroTocado));
 }
 
 /* El campo Destino cambia de sentido con la plantilla: desde tanque es texto
@@ -921,16 +921,22 @@ function _agregarTanque(i, texto){
   if (inp && inp.value === '') inp.focus();
 }
 
-async function _emitir(onListo){
+async function _emitir(onListo, tocado = () => false){
   await asegurarLotes();
   const fecha = $('oteFecha').value;
   // "939" -> "0939": asi se guarda con el formato de la carpeta.
-  const numero = normalizarNumero($('oteNumero').value, 'principal');
+  let numero = normalizarNumero($('oteNumero').value, 'principal');
   $('oteNumero').value = numero;
   const mu = sinMovimientos(_plantilla);
   // Muestras: puede salir sin lotes (la tabla se carga a mano sobre la hoja).
   const error = validarCabecera(numero) || (mu ? '' : validarLotesOrigen());
   if (error){ avisar(error, { tipo: 'mal' }); return; }
+  // Un borrador no ocupa numero: el definitivo es el siguiente correlativo de hoy.
+  const def = await resolverNumeroAlGuardar('principal', numero, tocado());
+  if (def.reasignado){
+    numero = def.numero; $('oteNumero').value = numero;
+    avisar('El N° ' + def.anterior + ' ya lo tomó otra OT: esta sale con el ' + numero + '.', { tipo: 'ok' });
+  } else numero = def.numero;
   if (!await confirmarNumeroRepetido(numero)) return;
   const otro = await numeroOcupadoEnCarpeta(numero);
   if (otro){ $('oteNumero').value = otro; return; }

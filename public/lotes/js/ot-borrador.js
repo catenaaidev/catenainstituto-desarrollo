@@ -38,6 +38,6 @@ export function leerBorrador(storage, ahora = Date.now()){
 export function resumenBorrador(b){
   const num = b && b.cab && String(b.cab.numero || '').trim();
   const lotes = ((b && b.lotes) || []).map(l => l.lote);
-  return (b && b.tipo === 'corte' ? 'Corte' : 'OT') + (num ? ' · N° ' + num : ' sin número') +
+  return (b && b.tipo === 'corte' ? 'Corte' : 'OT') + (num ? ' · N° ' + num + ' (provisorio)' : ' sin número') +
     ' · ' + (lotes.length ? 'lotes ' + lotes.join(', ') : 'sin lotes');
 }

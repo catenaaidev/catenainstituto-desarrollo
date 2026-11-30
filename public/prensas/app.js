@@ -267,6 +267,33 @@ function pintarHojaGuardada(){
   $(contenedorDe(o.tipo)).innerHTML=renderizadorDe(o.tipo)(o.hoja, { soloLectura: true });
   return true;
 }
+/* Editar una pendiente: vuelve a la hoja editable con lo que tenia la orden
+   (foto del papel) y su N°. Al imprimir de nuevo, guardarOrdenHojaConfirmando
+   pregunta si reemplaza la pendiente con ese N°. */
+function editarHojaGuardada(o){
+  if(!o || !PM().esTipoHojaPrensas(o.tipo)) return;
+  const h=PM().copiarFoto(o.hoja||{}), fijar=(id,v)=>{ const el=$(id); if(el && v!=null) el.value=v; };
+  const filas=(rows)=>rows.splice(0, rows.length, ...(h.filas||[]));
+  if(o.tipo==='prensas-muestras'){
+    filas(ordenRows); fijar('ordFecha',h.fecha); fijar('ordNro',o.ot); fijar('ordDia',h.dia); fijar('ordRecibio',h.recibio);
+    if(h.titulo) ordenTitulos.muestras=h.titulo;
+  } else if(o.tipo==='prensas-rellenos'){
+    filas(rellenoRows); fijar('relFecha',h.fecha); fijar('relNro',o.ot); fijar('relDia',h.dia); fijar('relEmitio',h.emitio);
+    fijar('relRecibio',h.recibio); fijar('relInstrucciones',h.instrucciones); fijar('relPie',h.pie);
+    if(h.titulo) ordenTitulos.rellenos=h.titulo;
+  } else if(o.tipo==='prensas-accion'){
+    filas(arRows); fijar('arFecha',h.fecha); fijar('arNro',o.ot); fijar('arDensidad',h.densidad); fijar('arEmitio',h.emitio);
+    fijar('arRecibio',h.recibio); fijar('arMl',h.ml);
+    if(h.titulo) ordenTitulos.accion=h.titulo;
+  } else if(o.tipo==='prensas-agregados'){
+    filas(agrOrdenRows); fijar('agrOrdFecha',h.fecha); fijar('agrOrdNro',o.ot); fijar('agrOrdEmitio',h.emitio); fijar('agrOrdRecibio',h.recibio);
+    if(h.titulo) ordenTitulos.agregados=h.titulo;
+  }
+  HOJA_GUARDADA_ID=null;
+  document.body.classList.remove('hoja-guardada');
+  const cab=$('modoOrdenesCab'); if(cab) cab.innerHTML='';
+  repintarDe(o.tipo)();
+}
 function abrirHojaGuardada(id){
   const o=PM().ordenHojaPorId(DATOS, id);
   if(!o || !PM().esTipoHojaPrensas(o.tipo)){ $('modoOrdenesTit').textContent='Orden no encontrada'; return; }
@@ -281,7 +308,7 @@ function abrirHojaGuardada(id){
   cab.innerHTML=PM().htmlCabeceraOrden(o, { puedeEditar: !(window.CIW && window.CIW.rol==='lector') });
   if(!cab._cableada){
     cab._cableada=true;
-    PM().cablearCabeceraOrden(cab, id, { reimprimir: ()=>{ pintarHojaGuardada(); window.print(); }, alCambiar: ()=>abrirHojaGuardada(id) });
+    PM().cablearCabeceraOrden(cab, id, { reimprimir: ()=>{ pintarHojaGuardada(); window.print(); }, alCambiar: ()=>abrirHojaGuardada(id), editar: editarHojaGuardada });
   }
   document.dispatchEvent(new Event('prensas:modo-orden-cambio'));
 }

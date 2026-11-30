@@ -246,6 +246,19 @@ function _reimprimir(){
   finally { document.body.classList.remove('printing-agregados'); }
 }
 
+/* Editar una pendiente: vuelve a la hoja editable con lo que tenia la orden
+ * (foto congelada al imprimir) y su N° fijo. Al imprimir de nuevo, guardar
+ * pregunta si reemplaza la pendiente con ese N° (guardarOrdenHojaConfirmando). */
+function _editarGuardada(o){
+  const h = o.hoja || {};
+  const tarjetas = structuredClone(h.tarjetas || []);
+  _sigId = Math.max(_sigId, ...tarjetas.map(t => Number(t.id) || 0)) + 1;
+  _b = { fecha: h.fecha || o.fecha || _hoyISO(), ot: o.ot, otTocada: true, otRespaldo: false,
+         emitio: h.emitio || '', recibio: h.recibio || '', tarjetas: tarjetas.length ? tarjetas : [_tarjetaVacia()] };
+  _guardada = null; _sub = 'armar';
+  renderAgregados();
+}
+
 function _pintarGuardada(sec){
   const o = ordenHojaPorId(DATOS(), _guardada);
   if (!o){
@@ -260,7 +273,7 @@ function _pintarGuardada(sec){
   pag.innerHTML = _papel({ ...h, fecha: h.fecha || o.fecha, ot: h.ot || o.ot }, t => vpt[t.id] || []);
   /* el papel B015 no trae campos, pero por las dudas: nada editable */
   pag.querySelectorAll('input, textarea, select').forEach(i => { i.disabled = true; });
-  cablearCabeceraOrden($('agGuardadaCab'), o.id, { reimprimir: _reimprimir, alCambiar: () => renderAgregados() });
+  cablearCabeceraOrden($('agGuardadaCab'), o.id, { reimprimir: _reimprimir, alCambiar: () => renderAgregados(), editar: _editarGuardada });
 }
 
 /* El papel B015: el mismo armado para imprimir y para la guardada. */

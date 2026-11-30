@@ -27,6 +27,7 @@ import {
   type Modulo,
 } from './auth';
 import { rutasAdmin } from './admin';
+import { rutaTablero } from './tablero';
 import { json } from './respuestas';
 import { PLANTILLA as PLANTILLA_PRENSAS } from './prensas/reporte-plantilla';
 import { recortarAlUltimoAnio } from './prensas/anio-reporte';
@@ -155,6 +156,9 @@ export default {
       if (cookie) res.headers.set('Set-Cookie', cookie);
       return res;
     }
+
+    // ---- Tablero de inicio: alertas y configuración de los módulos del usuario ----
+    if (ruta === '/api/tablero') return rutaTablero(req, env);
 
     // ---- Reporte de gerencia, en vivo ----
     // Antes era un archivo que Python reescribía en cada guardado y alguien

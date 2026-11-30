@@ -117,3 +117,19 @@ export function nombreConNumero(nombre, numero, serie){
   const re = serie === 'B' ? /^B\s*\d{1,4}(?=\s|\.|$)/i : /^\d{1,4}(?=\s|\.|$)/;
   return nombreArchivo(num, limpio.replace(re, '').trim());
 }
+
+/* El numero definitivo de una OT, decidido AL GUARDAR/EMITIR (un borrador no
+ * reserva ninguno: numerosWeb ignora los borradores). `numero` es el provisorio
+ * que mostraba la pantalla; `tocado` = lo escribio una persona (se respeta si
+ * esta libre). Si no esta tocado, o ya lo tomo otra OT (web o carpeta), pasa al
+ * siguiente correlativo de la serie en este momento. Devuelve { numero,
+ * reasignado, anterior }. */
+export function numeroAlGuardar({ numero = '', tocado = false, nombres = null, web = [], ultimoVisto = null } = {}, serie){
+  const prov = normalizarNumero(numero, serie);
+  const n = numeroDeNombre(prov, serie);
+  const ocupado = n != null && ((web || []).includes(n) || !!(nombres && numeroUsado(nombres, prov, serie)));
+  const sigue = n == null || ocupado || !tocado;
+  if (!sigue) return { numero: prov, reasignado: false, anterior: prov };
+  const nuevo = siguienteNumero({ nombres, web, ultimoVisto }, serie);
+  return { numero: nuevo, reasignado: !!prov && nuevo !== prov, anterior: prov };
+}

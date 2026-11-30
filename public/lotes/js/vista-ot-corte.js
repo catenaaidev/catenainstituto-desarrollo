@@ -14,7 +14,7 @@
 
 import { $, esc, escA, DATOS, usuarioActual, mostrarOverlay, cerrarOverlay, protegerOverlay,
          minimizarOverlay } from './nucleo.js';
-import { confirmar, informar } from './dialogos.js';
+import { confirmar, informar, avisar } from './dialogos.js';
 import { opcionesValores } from './tabla.js';
 import { proximoNumeroOT } from './ot-movimientos.js';
 import { PLANTILLAS_OT, plantillaPorId } from './ot-plantillas.js';
@@ -30,7 +30,7 @@ import { pintarLotes, conectarLotes, asegurarLotes, lotesDeSesion, validarCabece
          iniciarSesionLotes, numeroOcupadoEnCarpeta, guardarBorrador, borrarBorrador, fotoDeSesion,
          restaurarLotes, fijarAlCambiarSesion, cargarSesionDeOT, guardarEdicionOT,
          aceptarNumeroNuevo } from './vista-ot-emitir.js';
-import { proponerNumero, chipCarpeta, cablearChipsCarpeta } from './guardar-ot.js';
+import { proponerNumero, resolverNumeroAlGuardar, chipCarpeta, cablearChipsCarpeta } from './guardar-ot.js';
 import { normalizarNumero } from './numero-ot.js';
 import { fmtFecha, hoyLocalISO } from './fechas.js';
 import { fechaOHoy } from './ot-lista.js';
@@ -670,6 +670,12 @@ export function abrirCorteOT(onListo, previo){
     const ee = errorExtras();
     if (ee){ paso = P_DESTINO; pintar(); return error(ee); }
     if (editar) return guardarEdicion(existente, v);
+    // Un borrador no ocupa numero: el definitivo es el siguiente correlativo de hoy.
+    const def = await resolverNumeroAlGuardar('principal', st.numero, st.numeroTocado);
+    if (def.reasignado){
+      st.numero = def.numero;
+      avisar('El N° ' + def.anterior + ' ya lo tomó otra OT: esta sale con el ' + st.numero + '.', { tipo: 'ok' });
+    } else st.numero = def.numero;
     if (!await confirmarNumeroRepetido(st.numero)) return;
     // Si el numero ya esta en la carpeta, se vuelve al paso de la orden con el
     // siguiente libre ya puesto, sin guardar nada.

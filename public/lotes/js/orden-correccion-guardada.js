@@ -264,3 +264,24 @@ export function revertirAnulacionOrden(datos, ordenId){
   const orden = _orden(datos, ordenId);
   if (orden && orden.estado === 'anulada'){ orden.estado = 'pendiente'; orden.anulada = null; }
 }
+
+/* ---------- editar una orden pendiente ----------
+ * Una orden de correccion es la foto de lo impreso; "editarla" es volver a la
+ * Orden de correccion con SU numero fijo y reimprimir: _ocGuardarOrden reemplaza
+ * la pendiente con ese N° (previa confirmacion). El numero viaja por
+ * sessionStorage porque la lista (modo ordenes, /lotes/?orden=...) y la hoja
+ * son paginas distintas. */
+export const CLAVE_EDITAR_ORDEN = 'lotes_oc_editar_numero';
+
+export function pedirEditarOrden(storage, numero){
+  try { storage.setItem(CLAVE_EDITAR_ORDEN, String(numero ?? '').trim()); return true; } catch { return false; }
+}
+
+/** Devuelve el N° pedido (y lo borra) o ''. */
+export function tomarEditarOrden(storage){
+  try {
+    const n = String(storage.getItem(CLAVE_EDITAR_ORDEN) || '').trim();
+    storage.removeItem(CLAVE_EDITAR_ORDEN);
+    return n;
+  } catch { return ''; }
+}

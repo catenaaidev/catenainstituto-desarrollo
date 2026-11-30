@@ -8,6 +8,7 @@
 
 import { identidad, puedeEscribir, puedeLeer, marcarSesion, type Identidad } from '../auth';
 import { json } from '../respuestas';
+import { validarOrdenesEjecutadas } from '../lotes/motores/proteccion-ot';
 import { validarDatos, registrosHuerfanos, avanzarMesSiCorresponde, ahoraBodega, type Datos } from './validacion';
 import { resumenCambios } from './cambios';
 
@@ -180,7 +181,7 @@ export async function rutasPrensas(
       return json(409, { error: 'conflicto', actual });
     }
 
-    const errores = validarDatos(nuevo, actual, forzar);
+    const errores = [...validarDatos(nuevo, actual, forzar), ...validarOrdenesEjecutadas(nuevo, actual)];
     if (errores.length) return json(400, { error: 'validacion', detalles: errores });
 
     const meta = (nuevo.meta ??= {}) as Record<string, unknown>;

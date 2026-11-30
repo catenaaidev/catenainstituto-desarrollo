@@ -111,5 +111,8 @@ export const urlAbrir = (o, volver) => o.modulo === 'guia'
   ? '/ordenes/?v=guia&impresa=' + encodeURIComponent(o.id)
   : '/' + o.modulo + '/?orden=' + encodeURIComponent(o.id) + _volver(volver);
 
+/* Toda OT no ejecutada (ni anulada) se edita en su modulo; las ejecutadas son solo lectura. */
+export const puedeEditarEnOrdenes = o => !!o && o.modulo !== 'guia' && o.estado === 'pendiente';
+
 export const urlNueva = (t, volver) =>
   '/' + t.modulo + '/?orden=' + encodeURIComponent('nueva:' + t.id) + _volver(volver);

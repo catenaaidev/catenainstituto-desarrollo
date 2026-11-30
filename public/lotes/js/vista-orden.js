@@ -652,6 +652,24 @@ function _otReimprimir(){
   finally { document.body.classList.remove('printing-orden'); }
 }
 
+/* Editar una pendiente: vuelve a la hoja editable con lo que tenia la orden
+ * (foto del papel) y su N°. Al imprimir de nuevo, guardarOrdenHojaConfirmando
+ * pregunta si reemplaza la pendiente con ese N°. */
+function _otEditarGuardada(o){
+  const h = o.hoja || {};
+  _otTipo = o.tipo === 'micro' ? 'micro' : 'analisis';
+  Object.assign(_otHoja, { nro: o.ot, fecha: h.fecha || o.fecha || hoyLocalISO(), dia: h.dia || diaDeSemana(h.fecha || o.fecha || hoyLocalISO()),
+                           emitio: h.emitio || '', recibio: h.recibio || '' });
+  _otTitulo = h.titulo || _otTitulo;
+  _otFuente = 'hoja_en_blanco';
+  _otModoBarril = !!h.conBarril;
+  _otRows = (h.filas || []).map(r => ({ ..._otFilaNueva(), ...r, manual: true }));
+  if (_otTipo === 'micro') _otMicro = textosMicro(h.textos || null);
+  _otNroPropuesto = true;
+  _guardada = null;
+  renderOrden();
+}
+
 function _otPintarGuardada(sec){
   const o = ordenHojaPorId(DATOS(), _guardada);
   if (!o){
@@ -671,7 +689,7 @@ function _otPintarGuardada(sec){
   pag.innerHTML = pintarHojas(cfg);
   hojaSoloLectura(pag);
 
-  cablearCabeceraOrden($('otGuardadaCab'), o.id, { reimprimir: _otReimprimir, alCambiar: () => renderOrden() });
+  cablearCabeceraOrden($('otGuardadaCab'), o.id, { reimprimir: _otReimprimir, alCambiar: () => renderOrden(), editar: _otEditarGuardada });
 }
 
 function initFiltrosOt(){

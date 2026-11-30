@@ -18,7 +18,7 @@ export interface Documento {
   estado: Estado;
 }
 
-async function leer(env: Env): Promise<Documento> {
+export async function leer(env: Env): Promise<Documento> {
   const fila = await env.DB.prepare('SELECT json FROM documento WHERE modulo = ?')
     .bind(MODULO)
     .first<{ json: string }>();

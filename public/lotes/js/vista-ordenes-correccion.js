@@ -16,7 +16,8 @@ import { techoSo2OT, problemaObjetivoSo2, problemaDosisSo2 } from './criterios.j
 import { ETIQUETA_FUERA } from './orden-correccion-activables.js';
 import { escribirEjecucion, revertirEjecucion, anularOrden, revertirAnulacionOrden,
          analisisPosterior, unidadDe, filasDeGuardada, modoDeGuardada,
-         textosPapelGuardado, vasijasEjecutables, resumenEjecucion } from './orden-correccion-guardada.js';
+         textosPapelGuardado, vasijasEjecutables, resumenEjecucion, pedirEditarOrden } from './orden-correccion-guardada.js';
+import { accionesOrden } from './ot-acciones.js';
 import { pintarHojas, HOJA_POR_PAGINA } from './orden-hoja.js';
 import { campoHoja } from './hoja-campos.js';
 import { hojaSoloLectura } from './hoja-solo-lectura.js';
@@ -56,7 +57,8 @@ export function pintarOrdenesCorreccion(cont, alCambiar, { soloId } = {}){
     if (o.estado === 'pendiente') return '<div class="ocg-fila">⏳ ' + base + n + (n === 1 ? ' lote' : ' lotes') +
       (o.emitio ? ' · emitió ' + esc(o.emitio) : '') +
       ' <span class="spacer"></span><button class="btn primary" data-ocg-ejec="' + escA(o.id) + '">✔ Ejecutar</button>' +
-      ' <button class="btn" data-ocg-anular="' + escA(o.id) + '">Anular</button>' +
+      ' <button class="btn" data-ocg-editar="' + escA(o.id) + '">✎ Editar</button>' +
+      ' <button class="btn danger" data-ocg-anular="' + escA(o.id) + '">🗑 Eliminar</button>' +
       ' <button class="btn" data-ocg-ver="' + escA(o.id) + '">Ver</button></div>';
     if (o.estado === 'ejecutada'){
       const h = ((o.ejecucion && o.ejecucion.hechos) || []).length;
@@ -84,6 +86,8 @@ function _cablear(cont){
   cont.addEventListener('click', e => {
     const ej = e.target.closest('[data-ocg-ejec]');
     if (ej) return _abrirEjecucion(ej.dataset.ocgEjec);
+    const ed = e.target.closest('[data-ocg-editar]');
+    if (ed) return _editar(ed.dataset.ocgEditar);
     const an = e.target.closest('[data-ocg-anular]');
     if (an) return _anular(an.dataset.ocgAnular);
     const ve = e.target.closest('[data-ocg-ver]');
@@ -121,9 +125,11 @@ function _cabecera(o){
   } else if (o.estado === 'anulada'){
     estado = '✕ Anulada' + (o.anulada ? ' por ' + esc(o.anulada.por || '?') + ' el ' + esc(fmtFecha(o.anulada.fecha)) : '');
   }
-  const botones = o.estado === 'pendiente'
+  const acc = accionesOrden(o.estado);
+  const botones = acc.editar
     ? '<button class="btn primary" data-ocg-ejec="' + escA(o.id) + '">✔ Ejecutar</button>' +
-      ' <button class="btn" data-ocg-anular="' + escA(o.id) + '">Anular</button>'
+      ' <button class="btn" data-ocg-editar="' + escA(o.id) + '">✎ Editar</button>' +
+      ' <button class="btn danger" data-ocg-anular="' + escA(o.id) + '">🗑 Eliminar</button>'
     : '';
   return '<div class="oh-guardada" data-orden="' + escA(o.id) + '">' +
     '<div class="oh-estado"><b>' + esc(o.numero) + '</b> · ' + esc(fmtFecha(o.fecha)) + ' · ' + estado +
@@ -384,16 +390,29 @@ async function _confirmar(){
       ' otra corrección ese día con otra OT; quedaron las dos.' : ''));
 }
 
-/* ---------- anular ---------- */
+/* ---------- editar ---------- */
+
+/* Vuelve a la hoja de Orden de correccion con el N° de esta orden pendiente. */
+function _editar(id){
+  const o = _ordenPorId(id);
+  if (!o || o.estado !== 'pendiente') return;
+  if (!pedirEditarOrden(window.sessionStorage, o.numero)){
+    avisar('No se pudo abrir la edición en este navegador.', { tipo: 'mal' });
+    return;
+  }
+  location.href = '/lotes/#ordencorr';
+}
+
+/* ---------- anular (en pantalla: Eliminar) ---------- */
 
 async function _anular(id){
   if (_enVuelo) return;
   const o = _ordenPorId(id);
   if (!o || o.estado !== 'pendiente') return;
-  if (!await confirmar({ titulo: 'Anular la orden ' + o.numero,
-      texto: 'La orden queda anulada en Órdenes de trabajo → Historial (no se borra) y sus ' + (o.lotes || []).length +
+  if (!await confirmar({ titulo: 'Eliminar la orden ' + o.numero,
+      texto: 'La orden sale de las pendientes y queda anulada en Órdenes de trabajo → Historial (con quién y cuándo) y sus ' + (o.lotes || []).length +
              ' lotes vuelven a la Orden de corrección. No se registra ninguna corrección.',
-      si: 'Anular', no: 'Cancelar' })) return;
+      si: 'Eliminar', no: 'Cancelar', peligro: true })) return;
 
   /* Mismo chequeo que al ejecutar (ver _confirmar): el overlay de confirmar()
    * tambien pauso el en vivo, y otra PC pudo haber tocado esta orden mientras

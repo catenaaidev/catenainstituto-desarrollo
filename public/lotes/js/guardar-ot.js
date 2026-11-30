@@ -9,7 +9,7 @@
 import { entornoOT } from './entorno-ot.js';
 import { avisar, informar, confirmar } from './dialogos.js';
 import { siguienteNumero, maximoSerie, numeroUsado, nombreArchivo, pareceCarpetaOT,
-         normalizarNumero, nombreConNumero, numeroDeNombre, unirNumeros } from './numero-ot.js';
+         normalizarNumero, nombreConNumero, numeroDeNombre, unirNumeros, numeroAlGuardar } from './numero-ot.js';
 import { estado, elegirCarpeta, pedirPermiso, listarSerie, listarRaiz, ultimoVisto, escribirPdf,
          recordarNumero } from './carpeta-ot.js';
 import { pdfDeHojas, descargar, ajustarHojasA4, soltarHojasA4 } from './hoja-pdf.js';
@@ -40,6 +40,13 @@ export async function proponerNumero(serie){
     ultimo: max ? max.nombre : null,
     conCarpeta: !!nombres,
   };
+}
+
+/* Numero definitivo al guardar/emitir: ver numeroAlGuardar. Un borrador no
+ * ocupa numero; recien aca se toma el siguiente correlativo de la serie. */
+export async function resolverNumeroAlGuardar(serie, numero, tocado){
+  const nombres = await listarSerie(serie);
+  return numeroAlGuardar({ numero, tocado, nombres, web: await _web(serie), ultimoVisto: ultimoVisto(serie) }, serie);
 }
 
 export function chipCarpeta(serie){

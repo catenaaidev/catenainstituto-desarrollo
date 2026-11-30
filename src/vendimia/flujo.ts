@@ -59,6 +59,8 @@ export function evaluarFinFA(c: any, azRed: number | null) {
 
 // ---------- OT ----------
 const RECETA = ['producto', 'dosis', 'unidad_dosis', 'cantidad', 'unidad', 'instrucciones', 'responsable'];
+/** Campos de Información ID que un lote debe tener completos (los usa también el tablero de inicio). */
+export const CAMPOS_IDENTIFICACION = ['lote_sistema', 'variedad', 'distrito', 'proyecto', 'vinedo', 'ct', 'clon', 'id_texto', 'organico_convencional', 'origen'];
 export const faltantesReceta = (d: Fila) => RECETA.filter(k => !txt(d?.[k]));
 const ETIQUETA: Fila = { th2: 'Corrección de acidez (TH2)', siembra: 'Siembra de levaduras', nutrientes: 'Agregado de nutrientes', movimiento: 'Movimiento de vasijas', descube: 'Descube', desvinado: 'Desvinado', agregado: 'Agregado' };
 async function nuevoNumero(env: Env): Promise<string> {
@@ -196,7 +198,7 @@ export async function rutasFlujo(req: Request, env: Env, ctx: ExecutionContext, 
           const ultAz = [...reg].reverse().find(x => num(datosDe(x).az_red) !== null);
           return { vasija: v, proxima: proximaAccion(L, v), ph: evaluarPh(c, L.info.variedad || L.ing.variedad, 'mosto', ult ? num(datosDe(ult).ph) : null, !!L.info.natural), ph_registro: ult?.id ?? null, inicial: ini ? ini.id : null, fin_fa: evaluarFinFA(c, ultAz ? num(datosDe(ultAz).az_red) : null), fin_fa_registro: ultAz?.id ?? null };
         });
-        const faltan = ['lote_sistema', 'variedad', 'distrito', 'proyecto', 'vinedo', 'ct', 'clon', 'id_texto', 'organico_convencional', 'origen'].filter(k => !txt(L.info[k]));
+        const faltan = CAMPOS_IDENTIFICACION.filter(k => !txt(L.info[k]));
         return r(200, { ...L, vasijas: vas, faltan, criterio: c, permisos: P, ahora: ahora() });
       }
       if (ruta === 'ot' && rid) {

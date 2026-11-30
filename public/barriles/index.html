@@ -36,6 +36,10 @@ const API='/barriles/api';</script>
      Se testean en test/barriles-consulta.test.mjs. -->
 <script src="js/consulta-inv.js"></script>
 <script src="js/correccion-fechas.js"></script>
+<!-- Lista del Inventario: color tinto/blanco, filtro tipo casillero, orden por
+     encabezado y cinta roja. Script clásico, por lo mismo que los de arriba.
+     Se testea en test/barriles-inventario-filtros.test.mjs. -->
+<script src="js/inventario-filtros.js"></script>
 <!-- Rótulos de lote: la hoja "rotulo" de la 0700, igual a la de Lotes. El QR va
      en SVG con qrcode-generator (la misma librería que Lotes y Prensas; define
      `qrcode`, no choca con el `QRCode` del emparejamiento del celular).
@@ -194,6 +198,23 @@ const API='/barriles/api';</script>
   .p-revisar { background: #fdecea; color: #b3261e; }
   .p-revisado { background: #eef1ee; color: #5b6b5b; }
   tr.fila-revisar > td { background: #fff8f7; }
+  /* ---- inventario: color, cinta roja, orden por encabezado y filtro de casilleros ---- */
+  .p-tinto { background: var(--sem-vino); color: #fff; }
+  .p-blanco { background: var(--sem-crema); color: var(--sem-vino-osc); border: 1px solid var(--line); }
+  .p-cinta { background: var(--sem-error); color: #fff; margin-left: 6px; }
+  table.datos th.th-orden { cursor: pointer; user-select: none; white-space: nowrap; }
+  table.datos th.th-orden:hover { color: var(--accent); }
+  table.datos th.th-orden .ind-orden { margin-left: 4px; font-size: .7rem; }
+  .casillero > button { width: 100%; box-sizing: border-box; text-align: left; padding: 4px 6px; font-size: .8rem; font-weight: 400;
+    font-family: inherit; border: 1px solid var(--line); border-radius: 2px; background: var(--panel); color: var(--txt); cursor: pointer; }
+  .casillero > button.con-filtro { border-color: var(--accent); background: var(--accent-tinte); }
+  .casillero-panel { display: none; position: fixed; z-index: 50; min-width: 170px; max-width: 280px; max-height: 320px; overflow: auto;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 2px; padding: 6px 8px; text-transform: none; letter-spacing: 0; font-weight: 400; }
+  .casillero-panel.abierto { display: block; }
+  .casillero-panel .cas-acciones { display: flex; gap: 6px; margin-bottom: 6px; }
+  .casillero-panel .cas-acciones button { font-size: .75rem; padding: 2px 8px; border: 1px solid var(--line); border-radius: 2px; background: var(--panel2); cursor: pointer; }
+  .casillero-panel label { display: flex; align-items: center; gap: 6px; font-size: .82rem; color: var(--txt); padding: 2px 0; cursor: pointer; white-space: nowrap; }
+  .casillero-panel label input { width: 15px; height: 15px; }
   .motivo-revisar { font-size: .78rem; color: #8a3129; line-height: 1.3; }
   /* ---- correccion a mano: celda editable y su marca ---- */
   body:not(.rol-operario) .celda-ed { cursor: cell; }
@@ -997,6 +1018,7 @@ document.body.classList.add((window.CIW && window.CIW.rol) === 'admin' ? 'rol-pr
         </select>
         <input type="search" id="filtroInv" placeholder="Buscar número, lote o marca…">
         <label class="check-revisar solo-barricas"><input type="checkbox" id="soloRevisar"> Solo con cartel de revisión</label>
+        <label class="check-revisar solo-barricas" title="Barriles marcados con cinta roja (degustación, defecto u otro motivo)"><input type="checkbox" id="soloCinta"> Solo cinta roja</label>
       </div>
       <div id="contadorInv" class="nota"></div>
       <div style="overflow:auto;"><table class="datos" id="tablaPreview"></table></div>
@@ -3211,15 +3233,25 @@ function filasInvTodas() {
 // Una cajita de filtro por columna, arriba de los datos. Se suman con AND entre
 // ellas y con los filtros de más arriba (el selector de tipo, el buscador y el
 // check de carteles).
-const filtrosCol = Object.assign({ cap: '', num: '', estado: '', marca: '', lote: '', cosecha: '' }, fsLeer('inv:cols', {}));
+const filtrosCol = Object.assign({ cap: '', num: '', estado: '', color: '', anio: '', marca: '', lote: '', cosecha: '' }, fsLeer('inv:cols', {}));
 
-// Los desplegables comparan por igualdad exacta contra un valor que salió del
-// propio inventario; las cajas de texto, por "contiene".
+// Las columnas con filtro tipo casillero (selección múltiple, js/inventario-filtros.js).
+// Lo guardado antes era un string (un solo valor): seleccionDe lo vuelve lista de uno.
+const COLS_CASILLERO = ['cap', 'estado', 'color', 'anio', 'marca', 'cosecha'];
+for (const c of COLS_CASILLERO) filtrosCol[c] = seleccionDe(filtrosCol[c]);
+
+// Orden por encabezado: { col, dir } con dir 'asc' | 'desc'; vacío = el orden de siempre.
+let ordenInv = (() => {
+  const o = fsLeer('inv:orden', null);
+  return o && o.col && (o.dir === 'asc' || o.dir === 'desc') ? { col: String(o.col), dir: o.dir } : { col: '', dir: '' };
+})();
+
+// Los casilleros comparan por igualdad exacta contra un valor que salió del propio
+// inventario (varios a la vez: alcanza con uno); las cajas de texto, por "contiene".
 function coincideFiltrosCol(f) {
-  for (const campo of ['cap', 'estado', 'marca', 'cosecha']) {
-    const v = filtrosCol[campo];
-    if (v && String(f.r[campo] ?? '').trim() !== v) return false;
-  }
+  const sel = {};
+  for (const c of COLS_CASILLERO) sel[c] = filtrosCol[c];
+  if (!coincideCasilleros(f.r, sel)) return false;
   const num = filtrosCol.num.trim().toUpperCase();
   if (num && !String(f.r.num ?? '').toUpperCase().includes(num)) return false;
   const lote = filtrosCol.lote.trim().toUpperCase();
@@ -3234,17 +3266,21 @@ function filasInvFiltradas(universo) {
   const tipo = estado.modoLote ? 'todos' : (($('invTipo') && $('invTipo').value) || 'todos');
   const txt = ($('filtroInv').value || '').trim().toUpperCase();
   const solo = $('soloRevisar').checked;
+  const soloCinta = $('soloCinta').checked;
   const hoy = hoyISO();
 
-  return (universo || filasInvTodas()).filter(f => {
+  const filtradas = (universo || filasInvTodas()).filter(f => {
     if (tipo === 'hoy' && f.r.fecha !== hoy) return false;
     if (tipo === 'tanque50' && String(f.r.cap) !== '50') return false;
     if (tipo === 'barrica' && String(f.r.cap) === '50') return false;
     if (solo && !hayCartel(f.r.num)) return false;
+    if (soloCinta && !tieneCintaRoja(f.r)) return false;
     if (!coincideFiltrosCol(f)) return false;
     if (!txt) return true;
     return [f.r.num, f.r.lote, f.r.marca].some(v => String(v || '').toUpperCase().includes(txt));
   });
+  // sin orden elegido queda el de siempre (carteles, tocadas, resto)
+  return ordenarFilas(filtradas, ordenInv, f => f.r);
 }
 
 // "2026-08-19" -> "19/8". El año sobra: todo esto es de la vendimia en curso.
@@ -3285,6 +3321,23 @@ function pildoraTipo(r) {
   return `<span class="pildora ${tanque ? 'p-tanque' : 'p-barrica'}">${tanque ? '🧴' : '🛢️'} ${escapeHtml(cap)} L</span>`;
 }
 
+// Tinto o Blanco según el uso del barril (colorBarril, js/inventario-filtros.js).
+// [SUPUESTO] Si el uso no lo dice, se da por Tinto: validar con el equipo.
+function pildoraColor(r) {
+  const c = colorBarril(r);
+  if (!c) return GUION;
+  return `<span class="pildora ${c === 'Blanco' ? 'p-blanco' : 'p-tinto'}" title="Según el uso del barril">${c}</span>`;
+}
+
+// La cinta roja de un barril: motivo, fecha y quién la puso. El motivo lo escribe
+// un usuario: va escapado (también el title).
+function pildoraCinta(r) {
+  if (!tieneCintaRoja(r)) return '';
+  const c = r.cinta_roja;
+  const quien = [c.fecha ? fechaCorta(c.fecha) : '', c.autor || ''].filter(Boolean).join(' · ');
+  return `<span class="pildora p-cinta" title="${escapeHtml(c.motivo + (quien ? ' (' + quien + ')' : ''))}">Cinta roja</span>`;
+}
+
 // Los carteles de un barril, cada uno con un botón por opción. Tocar uno aplica
 // la opción completa (estado + lote) y el cartel se va.
 function cartelesHtml(num) {
@@ -3306,13 +3359,15 @@ function filaInv(f) {
   const ed = campo => ` class="celda-ed" data-ed="${campo}" data-num="${num}"`;
   return `<tr class="${conCartel ? 'fila-revisar' : ''}">
       <td>${pildoraTipo(r)}</td>
-      <td><b>${num}</b></td>
+      <td><b>${num}</b>${pildoraCinta(r)}</td>
       <td${ed('estado')}>${pildoraEstado(r.estado)}</td>
+      <td>${pildoraColor(r)}</td>
+      <td>${r.anio !== '' && r.anio != null ? escapeHtml(r.anio) : GUION}</td>
       <td${ed('marca')}>${escapeHtml(r.marca)}</td>
       <td${ed('lote')}>${r.lote ? escapeHtml(r.lote) : GUION}</td>
       <td${ed('cosecha')}>${r.cosecha ? escapeHtml(r.cosecha) : GUION}</td>
       <td>${r.fecha ? escapeHtml(fechaCorta(r.fecha)) : GUION}</td></tr>` +
-    (conCartel ? `<tr class="fila-revisar fila-cartel"><td colspan="7">${cartelesHtml(r.num)}</td></tr>` : '');
+    (conCartel ? `<tr class="fila-revisar fila-cartel"><td colspan="9">${cartelesHtml(r.num)}</td></tr>` : '');
 }
 
 // El botón de un cartel: aplica la opción como una acción de hoy.
@@ -3445,23 +3500,69 @@ function asegurarCabeceraInv(universo) {
       : `<th><select data-fcol="${campo}"></select></th>`;
     t.innerHTML =
       '<thead>' +
-      '<tr><th>Tipo</th><th>Número</th><th>Estado</th><th>Marca</th><th>Lote</th>' +
-      '<th>Cosecha</th><th>Fecha</th></tr>' +
+      '<tr>' + [['cap', 'Tipo'], ['num', 'Número'], ['estado', 'Estado'], ['color', 'Color'], ['anio', 'Año'],
+        ['marca', 'Marca'], ['lote', 'Lote'], ['cosecha', 'Cosecha'], ['fecha', 'Fecha']].map(([c, n]) =>
+        `<th class="th-orden" data-orden="${c}"${c === 'color' ? ' title="Según el uso del barril"' : ''}>${n}<span class="ind-orden"></span></th>`).join('') + '</tr>' +
       '<tr class="filtros-col">' +
-      caja('cap') + caja('num', 'filtrar…') + caja('estado') + caja('marca') +
+      caja('cap') + caja('num', 'filtrar…') + caja('estado') + caja('color') + caja('anio') + caja('marca') +
       caja('lote', 'filtrar…') + caja('cosecha') +
       '<th></th></tr></thead><tbody id="cuerpoInv"></tbody>';
-    t.querySelectorAll('[data-fcol]').forEach(el => {
-      if (el.tagName !== 'SELECT') el.classList.toggle('con-filtro', !!el.value);
-      el.addEventListener(el.tagName === 'SELECT' ? 'change' : 'input', () => {
+    // los de casillero no son <select>: se reemplazan por el desplegable de casillas
+    t.querySelectorAll('select[data-fcol]').forEach(sel => {
+      const d = document.createElement('div');
+      d.className = 'casillero'; d.dataset.fcol = sel.dataset.fcol;
+      d.innerHTML = '<button type="button" aria-haspopup="true"></button><div class="casillero-panel"></div>';
+      sel.parentNode.replaceChild(d, sel);
+    });
+    t.querySelectorAll('input[data-fcol]').forEach(el => {
+      el.classList.toggle('con-filtro', !!el.value);
+      el.addEventListener('input', () => {
         filtrosCol[el.dataset.fcol] = el.value;
         fsGuardar('inv:cols', filtrosCol);
         el.classList.toggle('con-filtro', !!el.value);
         refrescarListaInv();
       });
     });
+    // clic en el encabezado: ascendente -> descendente -> sin orden
+    t.querySelector('thead tr').addEventListener('click', ev => {
+      const th = ev.target.closest('th[data-orden]');
+      if (!th) return;
+      ordenInv = siguienteOrden(ordenInv, th.dataset.orden);
+      fsGuardar('inv:orden', ordenInv);
+      refrescarListaInv();
+    });
+    // el panel de un casillero se abre pegado a su botón (fixed: la tabla tiene overflow)
+    t.addEventListener('click', ev => {
+      const b = ev.target.closest('.casillero > button');
+      if (!b) return;
+      const panel = b.nextElementSibling, abrir = !panel.classList.contains('abierto');
+      cerrarCasilleros();
+      if (!abrir) return;
+      const rc = b.getBoundingClientRect();
+      panel.style.left = Math.max(4, Math.min(rc.left, window.innerWidth - 290)) + 'px';
+      panel.style.top = (rc.bottom + 2) + 'px';
+      panel.classList.add('abierto');
+    });
+    document.addEventListener('click', ev => { if (!ev.target.closest('.casillero')) cerrarCasilleros(); });
+    document.addEventListener('keydown', ev => { if (ev.key === 'Escape') cerrarCasilleros(); });
+    window.addEventListener('scroll', ev => { if (!ev.target.closest || !ev.target.closest('.casillero-panel')) cerrarCasilleros(); }, true);
   }
+  t.querySelectorAll('th[data-orden]').forEach(th => {
+    const activo = ordenInv.col === th.dataset.orden;
+    th.querySelector('.ind-orden').textContent = activo ? (ordenInv.dir === 'asc' ? '▲' : '▼') : '';
+  });
   refrescarOpcionesFiltroCol(universo);
+}
+
+function cerrarCasilleros() {
+  document.querySelectorAll('.casillero-panel.abierto').forEach(p => p.classList.remove('abierto'));
+}
+
+// Lo que dice el botón de un casillero: el vacío ("Todos"), el valor, o cuántos hay elegidos.
+function etiquetaCasillero(vacio, sel, texto) {
+  if (!sel.length) return vacio;
+  if (sel.length === 1) return texto(sel[0]);
+  return sel.length + ' elegidos';
 }
 
 // Los desplegables se pueblan con los valores que realmente hay, y desde el universo
@@ -3472,6 +3573,7 @@ function asegurarCabeceraInv(universo) {
 function refrescarOpcionesFiltroCol(universo) {
   const t = $('tablaPreview');
   const columnas = [['cap', 'Todas', v => v + ' L'], ['estado', 'Todos', v => v],
+                    ['color', 'Todos', v => v], ['anio', 'Todos', v => v],
                     ['marca', 'Todas', v => v], ['cosecha', 'Todas', v => v]];
   // Sin inventario (ej. la carga todavía no llegó o falló) no hay de dónde sacar
   // opciones reales: tocar los <select> ahora soltaría y guardaría como '' los
@@ -3479,34 +3581,72 @@ function refrescarOpcionesFiltroCol(universo) {
   // llegue, dibujarResumenInv llama de nuevo a esta función con datos de verdad.
   if (!universo || !universo.length) return;
   for (const [campo, vacio, texto] of columnas) {
-    const sel = t.querySelector(`select[data-fcol="${campo}"]`);
-    if (!sel) continue;
-    const vals = [...new Set(universo.map(f => String(f.r[campo] ?? '').trim()).filter(Boolean))]
+    const cas = t.querySelector(`.casillero[data-fcol="${campo}"]`);
+    if (!cas) continue;
+    const vals = [...new Set(universo.map(f => valorColumna(f.r, campo)))]
       .sort((a, b) => a.localeCompare(b, 'es', { numeric: true }));
+    // el blanco ('') va al final, como "(vacío)", si hay filas sin ese dato
+    if (vals[0] === '') vals.push(vals.shift());
     const firma = JSON.stringify(vals);   // comparar la lista entera, sin separador que se pueda confundir
-    if (sel.dataset.firma === firma) continue;
-    sel.dataset.firma = firma;
-    sel.innerHTML = `<option value="">${vacio}</option>` +
-      vals.map(v => `<option value="${escapeHtml(v)}">${escapeHtml(texto(v))}</option>`).join('');
-    // Si el valor elegido ya no existe (se reimportó el Excel, por ejemplo), el
-    // filtro se suelta en vez de dejar la lista vacía sin explicación visible.
-    sel.value = vals.includes(filtrosCol[campo]) ? filtrosCol[campo] : '';
-    filtrosCol[campo] = sel.value;
-    sel.classList.toggle('con-filtro', !!sel.value);
+    const nombre = v => v === '' ? '(vacío)' : texto(v);
+    if (cas.dataset.firma !== firma) {
+      cas.dataset.firma = firma;
+      // Si un valor elegido ya no existe (se reimportó el Excel, por ejemplo), el
+      // filtro lo suelta en vez de dejar la lista vacía sin explicación visible.
+      filtrosCol[campo] = filtrosCol[campo].filter(v => vals.includes(v));
+      cas.querySelector('.casillero-panel').innerHTML =
+        `<div class="cas-acciones"><button type="button" data-cas="todos">Todos</button><button type="button" data-cas="ninguno">Ninguno</button></div>` +
+        vals.map(v => `<label><input type="checkbox" value="${escapeHtml(v)}"> ${escapeHtml(nombre(v))}</label>`).join('');
+    }
+    // Sin nada elegido el filtro está apagado y se ve todo: todas las casillas marcadas.
+    cas.querySelectorAll('input[type="checkbox"]').forEach(cb => {
+      cb.checked = !filtrosCol[campo].length || filtrosCol[campo].includes(cb.value);
+    });
+    const btn = cas.querySelector('button');
+    btn.textContent = etiquetaCasillero(vacio, filtrosCol[campo], nombre);
+    btn.classList.toggle('con-filtro', filtrosCol[campo].length > 0);
   }
   // Recién acá quedó filtrosCol sin los valores que ya no existen (arriba): guardar después del descarte.
   fsGuardar('inv:cols', filtrosCol);
 }
 
 function refrescarListaInv() { visiblesInv = TANDA_INV; dibujarResumenInv(); }
+// Casillas y botones Todos/Ninguno de los desplegables (delegado: se reconstruyen).
+// Sin nada elegido el filtro está apagado (se ve todo, casillas todas marcadas);
+// marcar todas equivale a no filtrar. "Ninguno" solo destilda para ir marcando
+// de a una; el filtro cambia con la primera casilla que se marque.
+$('tablaPreview').addEventListener('change', ev => {
+  const cb = ev.target.closest('.casillero-panel input[type="checkbox"]');
+  if (!cb) return;
+  const cas = cb.closest('.casillero'), campo = cas.dataset.fcol;
+  const todas = [...cas.querySelectorAll('input[type="checkbox"]')];
+  const marcadas = todas.filter(x => x.checked).map(x => x.value);
+  filtrosCol[campo] = marcadas.length === todas.length ? [] : marcadas;
+  fsGuardar('inv:cols', filtrosCol);
+  refrescarListaInv();
+});
+$('tablaPreview').addEventListener('click', ev => {
+  const b = ev.target.closest('.casillero-panel button[data-cas]');
+  if (!b) return;
+  const cas = b.closest('.casillero');
+  if (b.dataset.cas === 'ninguno') {
+    cas.querySelectorAll('input[type="checkbox"]').forEach(x => { x.checked = false; });
+    return;
+  }
+  filtrosCol[cas.dataset.fcol] = [];
+  fsGuardar('inv:cols', filtrosCol);
+  refrescarListaInv();
+});
 $('filtroInv').value = fsLeer('inv:busca', '');
 $('soloRevisar').checked = !!fsLeer('inv:revisar', false);
+$('soloCinta').checked = !!fsLeer('inv:cinta', false);
 // invTipo es un <select> de opciones fijas: si lo guardado ya no es una, asignarlo
 // queda sin efecto y se queda en la que esté por defecto (sin validar a mano).
 { const invTipoGuardado = fsLeer('inv:tipo', 'todos');
   if ([...$('invTipo').options].some(o => o.value === invTipoGuardado)) $('invTipo').value = invTipoGuardado; }
 $('filtroInv').addEventListener('input', () => { fsGuardar('inv:busca', $('filtroInv').value); refrescarListaInv(); });
 $('soloRevisar').addEventListener('change', () => { fsGuardar('inv:revisar', $('soloRevisar').checked); refrescarListaInv(); });
+$('soloCinta').addEventListener('change', () => { fsGuardar('inv:cinta', $('soloCinta').checked); refrescarListaInv(); });
 $('invTipo').addEventListener('change', () => { fsGuardar('inv:tipo', $('invTipo').value); refrescarListaInv(); });
 // el doble click va delegado en la tabla: las filas se repintan todo el tiempo
 $('tablaPreview').addEventListener('dblclick', ev => {
@@ -4634,11 +4774,18 @@ function abrirFicha(num, box, col, fila, lado) {
         <tr><td>Origen</td><td>${escapeHtml(r.origen || '—')}</td></tr>
         <tr><td>Tratamiento</td><td>${escapeHtml(r.trat || '—')}</td></tr>
         <tr><td>Año cosecha</td><td>${escapeHtml(r.cosecha || '—')}</td></tr>
+        <tr><td>Año del barril</td><td>${escapeHtml(r.anio || '—')}</td></tr>
+        <tr><td>Color</td><td>${pildoraColor(r)}</td></tr>
+        <tr><td>Cinta roja</td><td>${tieneCintaRoja(r) ? pildoraCinta(r) + ' ' + escapeHtml(r.cinta_roja.motivo) : '—'}</td></tr>
       </table>
       <div class="acciones-modal">
+        ${puedeCintaRoja() && indiceInv.has(String(num)) ? (tieneCintaRoja(r)
+          ? '<button class="btn sec" id="btnCintaRoja">Quitar cinta roja</button>'
+          : '<button class="btn sec" id="btnCintaRoja">Marcar cinta roja</button>') : ''}
         <button class="btn peligro" id="btnQuitarBarril">Quitar del mapa</button>
         <button class="btn sec" id="btnCerrarModal">Cerrar</button>
       </div>`;
+    if ($('btnCintaRoja')) $('btnCintaRoja').onclick = () => alternarCintaRoja(num, () => abrirFicha(num, box, col, fila, lado));
   }
   $('modal').classList.add('abierto');
   $('btnCerrarModal').onclick = cerrarModal;
@@ -4657,6 +4804,41 @@ function abrirFicha(num, box, col, fila, lado) {
     guardar(); cerrarModal(); dibujarMapas(); Vista3D.redibujar();
   };
 }
+// Solo quien puede editar filas del inventario (el programador, y no en solo
+// lectura): el operario consulta, no corrige (mismo criterio que editarCelda).
+function puedeCintaRoja() { return rol === 'programador' && !soloLectura; }
+
+// Marca o quita la cinta roja de un barril. Pasa por el mismo camino de guardado
+// que la marca (se muta la fila y guardar(): cola, 409 y fusión campo por campo
+// de fusionarFilaInv). `despues` redibuja la ficha.
+async function alternarCintaRoja(num, despues) {
+  if (!puedeCintaRoja()) return;
+  const r = indiceInv.get(String(num));
+  if (!r) return;
+  if (tieneCintaRoja(r)) {
+    const ok = await dlgConfirmar({ titulo: 'Quitar cinta roja', texto: `Se le saca la cinta roja al barril ${num}.`, si: 'Quitar cinta roja' });
+    if (!ok) return;
+    const viva = indiceInv.get(String(num));   // mientras preguntaba pudo llegar una copia nueva
+    if (!viva) return;
+    aplicarCintaRoja(viva, null);
+  } else {
+    const motivo = await dlgPedir({ titulo: 'Motivo de la cinta roja', texto: `Barril ${num}`, si: 'Siguiente',
+      campo: { tipo: 'select', opciones: MOTIVOS_CINTA } });
+    if (!motivo) return;
+    const detalle = await dlgPedir({ titulo: motivo === 'Otro' ? 'Contá el motivo' : 'Detalle (opcional)', texto: `Barril ${num}: ${motivo}`,
+      si: 'Marcar cinta roja', campo: { tipo: 'text', requerido: motivo === 'Otro', placeholder: 'ej: probar en marzo' } });
+    if (detalle == null) return;
+    const viva = indiceInv.get(String(num));
+    if (!viva) return;
+    const res = aplicarCintaRoja(viva, { motivo: motivoCinta(motivo, detalle), fecha: hoyISO(),
+      autor: (window.CIW && (window.CIW.nombre || window.CIW.email)) || '' });
+    if (res.error) { dlgAvisar(res.error, { tipo: 'mal' }); return; }
+  }
+  guardar();
+  dibujarResumenInv();
+  if (despues) despues();
+}
+
 function abrirFichaTanque(num, paletId, col) {
   const p = (estado.palets || []).find(x => x.id === paletId);
   const r = indiceInv.get(String(num));

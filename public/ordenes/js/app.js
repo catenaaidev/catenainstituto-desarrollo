@@ -4,7 +4,7 @@
  * copiar y recargar. */
 'use strict';
 import { buscarTipos, nombreDeTipo, modulosEditablesDe } from './catalogo.js';
-import { filtrar, conEtiquetaModulo, contarPendientes, estadoDeURL, urlDeEstado, urlAbrir, urlNueva,
+import { filtrar, conEtiquetaModulo, contarPendientes, estadoDeURL, urlDeEstado, urlAbrir, urlNueva, puedeEditarEnOrdenes,
          ordenar, opcionesDe, lista, unirLista, hayFiltros, FILTROS, ESTADO_LIMPIO } from './lista.js';
 import { alternarEmbudo, cerrarEmbudo, reanclarEmbudo } from './embudo.js';
 import { montarGuia } from './guia-vista.js';
@@ -254,7 +254,7 @@ function pintarTabla(){
     const [estTxt, estCls] = ESTADOS[o.estado] || [o.estado, 'neutro'];
     const prog = o.estado === 'pendiente' && String(o.fecha || '') > h;
     return `<tr class="ord-fila">` +
-      `<td><a class="ord-abrir" href="${esc(urlAbrir(o, volver))}">${esc(o.numero || '—')}</a></td>` +
+      `<td><a class="ord-abrir" href="${esc(urlAbrir(o, volver))}">${esc(o.numero || '—')}</a>${puedeEditarEnOrdenes(o) ? ` <a class="ord-editar" href="${esc(urlAbrir(o, volver))}" title="Abrir la orden para editarla o eliminarla">Editar</a>` : ''}</td>` +
       `<td>${conMod ? `<span class="ci-pill neutro ord-mod">${esc(NOMBRE_MOD[o.modulo] || o.modulo)}</span>` : ''}${esc(nombreDeTipo(o.tipo))}</td>` +
       `<td>${prog ? '<span title="Programada">📅</span> ' : ''}${esc(fmtFecha(o.fecha))}${prog ? '<span class="ord-sr"> (programada)</span>' : ''}</td>` +
       `<td>${celdaLotes(o)}</td>` +

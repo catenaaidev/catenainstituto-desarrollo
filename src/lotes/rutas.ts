@@ -14,9 +14,11 @@ import { datosDashboard, datosFicha, analisisConFlags, veredictosSueltos } from 
 import { normalizarMapa, MapaNoDisponible } from './motores/mapa';
 import { cruzar } from './motores/cruce';
 import { armarOrden } from './motores/correccion';
+import { validarOrdenesEjecutadas } from './motores/proteccion-ot';
 import { validarTechoSo2, sellosExcepcionesSo2 } from './motores/techo-so2';
 import { ETAPAS, etapasSugeridas } from './motores/etapas';
 import { barrilesDeLotes, barrilesPorNum, escaneosDeOT } from './motores/barriles-lote';
+import { postOtBarricas } from '../barriles/desde-ot';
 import { leerAnios, enAnios, recortarPorAnios, anioDeLote } from './motores/anios';
 
 const MODULO = 'lotes';
@@ -153,7 +155,8 @@ export async function rutasLotes(
     const vc = Number((nuevo.meta as Record<string, unknown>)?.version ?? 0);
     if (vc !== va) return json(409, { error: 'conflicto', actual });
 
-    const errores = validarDatos(nuevo, actual, forzar, SECCIONES_LOTES);
+    // Las OT ejecutadas no se borran ni se modifican (las pendientes sí): ver proteccion-ot.ts.
+    const errores = [...validarDatos(nuevo, actual, forzar, SECCIONES_LOTES), ...validarOrdenesEjecutadas(nuevo, actual)];
     if (errores.length) return json(400, { error: 'validacion', detalles: errores });
     const erroresSo2 = validarTechoSo2(nuevo, actual, { rol: id!.rol, email: id!.email, ahora: new Date().toISOString() });
     if (erroresSo2.length) return json(400, { error: 'techo_so2', detalles: erroresSo2 });
@@ -362,11 +365,21 @@ export async function rutasLotes(
     }
   }
 
+  // ---------- POST /ot-barricas  { ot_n, cambios } ----------
+  // Al confirmar una OT, el Inventario de barriles se actualiza en el mismo paso
+  // (barricas llenadas/vaciadas/mermadas). Pide escritura en Lotes y en Barriles.
+  if (ruta === '/ot-barricas' && req.method === 'POST') {
+    if (!puedeEscribir(id)) {
+      return json(403, { error: 'sin_permiso', detalles: ['tu usuario es de solo lectura en Lotes.'] });
+    }
+    return postOtBarricas(req, env, ctx);
+  }
+
   return null;
 }
 
 /** Día de hoy en la bodega, en milisegundos UTC del día. */
-function hoyBodega(tz: string): number {
+export function hoyBodega(tz: string): number {
   const partes = new Intl.DateTimeFormat('en-CA', {
     timeZone: tz,
     year: 'numeric',
