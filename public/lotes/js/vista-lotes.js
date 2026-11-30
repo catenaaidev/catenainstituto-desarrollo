@@ -4,6 +4,7 @@
 import { $, esc, escA, num, DATOS, markDirty, registrarVista,
          registrarInit, dashMap, invalidarDashMap, cargarDashboard, irALote,
          mostrarOverlay, cerrarOverlay, usuarioActual } from './nucleo.js';
+import { nivelFilaLote } from './formato-condicional.js';
 import { toggleSort, sortRows, pasaMulti, opcionesValores, matchValor,
          crearFiltroMulti, setF, ordenValido } from './tabla.js';
 import { activarGrilla, adaptadorCols, limpiarSeleccion, repintarGrilla } from './grilla.js';
@@ -16,7 +17,7 @@ import { litrosDelLote, faltanteDeLote } from './mermas.js';
 import { crearFiltroLlenado } from './filtro-llenado.js';
 import { fmtFecha } from './fechas.js';
 import { PASOS, armarHijo, validarNumeroLote, ordenarConFijos,
-         movimientoHijo, siguienteLote } from './lote-nuevo.js';
+         movimientoHijo, siguienteLote, pasosLoteCompleto, copiarIdentificacion, normalizarCamposLote } from './lote-nuevo.js';
 import { visible, montarSelectorAnios } from './selector-anios.js';
 import { avisar, confirmar } from './dialogos.js';
 
@@ -368,12 +369,15 @@ function rowClass(o){
    * roja de 3px al borde izquierdo es un box-shadow, no un background, asi que
    * sobrevive al verde. Ver el comentario de las reglas en index.html. */
   if (esOrganico(o)) cls.push('org');
-  const e = dashMap() ? dashMap().get(String(o.lote)) : null;
-  if (e){
-    if (e.alarmas && e.alarmas.length > 0) cls.push('crit');
-    else if (e.vencido) cls.push('venc');
-  }
+  const n = nivelFilaLote(dashMap() ? dashMap().get(String(o.lote)) : null);
+  if (n) cls.push(n.clase);
   return cls.join(' ');
+}
+
+/* Texto de la fila (title): el color nunca va solo (formato-condicional.js). */
+function rowTitle(o){
+  const n = nivelFilaLote(dashMap() ? dashMap().get(String(o.lote)) : null);
+  return n ? ' title="' + escA(n.texto) + '"' : '';
 }
 
 /* El objeto de DATOS().lotes que corresponde a `o` AHORA, o null.
@@ -701,7 +705,7 @@ export function renderLotes(){
    * falta la etapa, que sale del propio lote. */
   const htmlFila = (ri) => {
     const o = t._rows[ri];
-    let tr = `<tr data-f="${ri}" class="${rowClass(o)}${esFijo.has(o) ? ' nuevo' : ''}"><td class="ggutter">${ri + 1}</td>`;
+    let tr = `<tr data-f="${ri}"${rowTitle(o)} class="${rowClass(o)}${esFijo.has(o) ? ' nuevo' : ''}"><td class="ggutter">${ri + 1}</td>`;
     for (const b of bandas){
       if (b.testigo){ tr += '<td class="colstub"></td>'; continue; }
       if (b.id === 'estado'){ tr += celdasEstado({ _etapa: o.etapa || '', lote: o.lote }, ri); continue; }
@@ -1136,7 +1140,53 @@ export function loteEnBlanco(){
 }
 
 /* --- boton "Nuevo lote" de la toolbar --- */
-export function agregarLote(){ abrirAsistente(null); }
+export function agregarLote(){
+  limpiarSeleccion($('tLotes'));
+  const pasos = pasosLoteCompleto(COLS_LOTES);
+  const campos = pasos.flatMap(p => p.campos);
+  const base = loteEnBlanco();
+  let vals = Object.fromEntries(campos.map(c => [c.k, String(base[c.k] ?? '')]));
+  vals.lote = siguienteLote(DATOS().lotes, new Date().getFullYear());
+  let paso = 0, guardando = false;
+  const titulos = ['Información ID', 'Información inicial y fermentación', 'Crianza y vasijas'];
+  function pintar(){
+    const grupo = pasos[paso];
+    const lista = paso === 0 ? `<div style="margin-bottom:12px;text-align:left"><label for="asisCopiar">Copiar identificación de otro lote (opcional)</label><div style="display:flex;gap:6px;flex-wrap:wrap"><input id="asisCopiar" class="txt" list="asisOrigenes" placeholder="Número de lote" style="flex:1;min-width:130px"><datalist id="asisOrigenes">${DATOS().lotes.map(l => `<option value="${escA(l.lote)}">${esc(l.id_texto || l.variedad || '')}</option>`).join('')}</datalist><button id="asisAplicar" class="btn">Copiar ID</button></div><small style="color:var(--muted)">No copia número, lote sistema, análisis, vasijas ni existencias. Podés editar todos los campos copiados.</small></div>` : '';
+    const inputs = grupo.campos.map(c => {
+      const v = vals[c.k] ?? '';
+      const id = 'asis_' + c.k;
+      const input = c.sel ? `<select class="txt" id="${id}" data-asis="${c.k}">${c.sel.map(o => `<option value="${escA(o)}" ${o === v ? 'selected' : ''}>${esc(o || '—')}</option>`).join('')}</select>` : `<input class="txt" id="${id}" data-asis="${c.k}" type="${c.fecha ? 'date' : 'text'}" ${c.num ? 'inputmode="decimal"' : ''} value="${escA(v)}" autocomplete="off">`;
+      return `<div style="min-width:0;display:grid;gap:4px;text-align:left"><label for="${id}">${esc(c.label)}${c.k === 'lote' ? ' *' : ''}</label>${input}</div>`;
+    }).join('');
+    mostrarOverlay(`<button class="overlay-cerrar" id="asisCerrar" aria-label="Cerrar">✕</button><h3>Nuevo lote</h3><div style="color:var(--muted);margin-bottom:12px">Paso ${paso+1} de ${pasos.length} · ${titulos[paso]}</div>${lista}<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr));gap:10px;max-height:55vh;overflow:auto;padding:2px">${inputs}</div>${paso===2?'<p style="font-size:12px;text-align:left">Los litros actuales se calculan desde los envases. Registrá únicamente existencias reales; el mapa físico se gestiona por separado.</p>':''}<div id="asisError" role="alert" class="msg err" style="display:none;margin-top:8px"></div><div style="display:flex;justify-content:space-between;gap:8px;margin-top:14px"><button class="btn" id="asisAtras" ${paso===0?'disabled':''}>← Atrás</button><button class="btn primary" id="asisSig">${paso===pasos.length-1?'Crear lote':'Siguiente →'}</button></div>`);
+    const leer = () => $('overlayBox').querySelectorAll('[data-asis]').forEach(i => vals[i.dataset.asis] = i.value);
+    const error = t => { $('asisError').textContent=t; $('asisError').style.display=''; };
+    $('asisCerrar').onclick = cerrarOverlay;
+    $('asisAtras').onclick = () => { leer(); paso--; pintar(); };
+    if ($('asisAplicar')) $('asisAplicar').onclick = () => {
+      leer(); const k = $('asisCopiar').value.trim(); const matches = DATOS().lotes.filter(l => String(l.lote) === k);
+      if (matches.length !== 1) return error('Seleccioná un número de lote existente y único.');
+      vals = copiarIdentificacion(vals, matches[0], COLS_LOTES); pintar();
+    };
+    $('asisSig').onclick = () => {
+      if (guardando) return;
+      leer(); const v = validarNumeroLote(vals.lote, DATOS().lotes);
+      if (!/^\d+$/.test(vals.lote.trim()) || !v.ok || !Number.isSafeInteger(v.valor) || v.valor <= 0) return error(v.error || 'Ingresá un número entero positivo de lote.');
+      const parcial = normalizarCamposLote(grupo.campos, vals);
+      if (!parcial.ok) return error(parcial.error);
+      if (paso < pasos.length-1){ paso++; pintar(); return; }
+      const total = normalizarCamposLote(campos, vals);
+      if (!total.ok) return error(total.error);
+      const nuevo = {...base, ...total.datos, lote:v.valor};
+      nuevo.litros_actuales = litrosDelLote(nuevo, DATOS().mermas);
+      guardando = true; $('asisSig').disabled = true;
+      DATOS().lotes.unshift(nuevo); montarSelectorAnios(DATOS().lotes); fijar(nuevo); markDirty(); cerrarOverlay(); refrescarOpcionesFiltros();
+      const cont = $('tLotes').closest('.scroll'); if(cont) cont.scrollTop=0; renderLotes();
+      $('tLotes').querySelector('input.cell[data-row="0"]')?.focus();
+    };
+  }
+  pintar();
+}
 
 registrarVista('lotes', () => renderLotes());
 registrarInit(initFiltrosLotes);

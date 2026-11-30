@@ -1,0 +1,5 @@
+CIW 18 - Nuevo lote completo (Desarrollo)
+Aplicar sobre Desarrollo con las actualizaciones anteriores. No requiere migraciones.
+El asistente de Nuevo lote incluye las columnas editables de Lotes agrupadas en ID, información inicial/fermentación y crianza/vasijas. Copia el ID desde un lote existente, sin copiar número, lote sistema, análisis ni existencias. El asistente de lote hijo y Corte conservan su comportamiento. Los litros actuales se calculan desde los envases registrados; no se modifica automáticamente el Mapa de Barriles.
+Prueba local: node --test test-local/ciw-18-lote-completo.test.mjs
+Comprobar visualmente los tres pasos y guardar un lote de prueba únicamente en Desarrollo antes de trasladarlo al original.

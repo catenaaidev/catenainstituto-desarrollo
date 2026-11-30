@@ -10,7 +10,7 @@
 import { json } from '../respuestas';
 import type { ResumenOrden, EstadoOrden } from './resumen';
 
-export const TIPOS_OTRAS = ['fraccionamiento', 'fraccionamiento-ensayos', 'fraccionamiento-muestras', 'filtrado'] as const;
+export const TIPOS_OTRAS = ['fraccionamiento', 'fraccionamiento-ensayos', 'fraccionamiento-muestras', 'filtrado', 'traslado-recepcion'] as const;
 export type TipoOtra = (typeof TIPOS_OTRAS)[number];
 
 export interface DatosOtra { campos: Record<string, string>; tablas: Record<string, Record<string, string>[]> }
@@ -57,6 +57,28 @@ export function validarDatos(d: unknown): { ok: true; datos: DatosOtra } | { ok:
     }
   }
   return { ok: true, datos: { campos, tablas } };
+}
+
+/** Recepción documental: no representa un movimiento de stock. */
+export function validarRecepcion(datos: DatosOtra, ejecutar = false): string | null {
+  const c = datos.campos;
+  const tiene = (v: string | undefined) => !!String(v ?? '').trim();
+  const positivo = (v: string | undefined) => /^\d+(?:[.,]\d+)?$/.test(String(v ?? '').trim()) && Number.isFinite(Number(String(v).replace(',', '.'))) && Number(String(v).replace(',', '.')) > 0;
+  if (!tiene(c.bodega_origen) || !tiene(c.bodega_destino)) return 'Completá las bodegas de origen y destino.';
+  if (c.bodega_origen.trim().toLowerCase() === c.bodega_destino.trim().toLowerCase()) return 'Las bodegas deben ser diferentes.';
+  const filas = datos.tablas.recepcion || [];
+  if (!filas.length) return 'Agregá al menos un lote a recibir.';
+  const claves = new Set<string>();
+  for (const f of filas){
+    if (!tiene(f.lote) || !tiene(f.vasija) || !positivo(f.previstos)) return 'Completá lote, vasija receptora y litros previstos positivos en cada fila.';
+    const clave = [f.lote, f.cisterna || '', f.vasija].map(v=>v.trim().toLowerCase()).join('|');
+    if (claves.has(clave)) return 'Hay una fila de recepción duplicada.';
+    claves.add(clave);
+    if ((tiene(f.recibidos) || ejecutar) && !positivo(f.recibidos)) return 'Indicá los litros recibidos positivos en cada fila.';
+    if (ejecutar && Number(f.recibidos.replace(',', '.')) !== Number(f.previstos.replace(',', '.')) && !tiene(f.observacion)) return 'Justificá la diferencia entre litros previstos y recibidos.';
+  }
+  if (ejecutar && !tiene(c.recibio)) return 'Completá quién recibió el vino.';
+  return null;
 }
 
 interface Fila { id: string; tipo: string; numero: string; fecha: string; estado: EstadoOrden; datos: string; version: number; emitio: string; autor: string; creado: string; actualizado: string }
@@ -136,6 +158,7 @@ export async function rutasOtras(c: ContextoOtras): Promise<Response | null> {
       if (typeof b.fecha !== 'string' || !RE_FECHA.test(b.fecha)) return malo('Fecha inválida.');
       const v = validarDatos(b.datos ?? { campos: {}, tablas: {} });
       if (!v.ok) return malo(v.motivo);
+      if (b.tipo === 'traslado-recepcion'){ const error = validarRecepcion(v.datos); if (error) return malo(error); }
       const usados = await c.usados();
       let numero = typeof b.numero === 'string' ? b.numero.trim() : '';
       if (numero) {
@@ -163,6 +186,7 @@ export async function rutasOtras(c: ContextoOtras): Promise<Response | null> {
       if (typeof b.fecha !== 'string' || !RE_FECHA.test(b.fecha)) return malo('Fecha inválida.');
       const v = validarDatos(b.datos);
       if (!v.ok) return malo(v.motivo);
+      if (f.tipo === 'traslado-recepcion'){ const error = validarRecepcion(v.datos); if (error) return malo(error); }
       let numero = f.numero;
       if (typeof b.numero === 'string' && b.numero.trim() && b.numero.trim() !== f.numero) {
         numero = b.numero.trim();
@@ -189,6 +213,7 @@ export async function rutasOtras(c: ContextoOtras): Promise<Response | null> {
       if (a !== 'ejecutada' && a !== 'anulada' && a !== 'pendiente') return malo('Estado inválido.');
       const permitido = (f.estado === 'pendiente' && (a === 'ejecutada' || a === 'anulada')) || (f.estado === 'anulada' && a === 'pendiente');
       if (!permitido) return json(409, { error: 'estado_no_permitido', detalles: [`No se puede pasar de ${f.estado} a ${a}.`] });
+      if (f.tipo === 'traslado-recepcion' && a === 'ejecutada'){ const error = validarRecepcion(JSON.parse(f.datos), true); if (error) return malo(error); }
       const r = await env.DB.prepare('UPDATE ordenes_otras SET estado = ?, version = version + 1, autor = ?, actualizado = ? WHERE id = ? AND estado = ? AND version = ?')
         .bind(a, c.email, ahora, id, f.estado, b.version).run();
       return (r.meta?.changes ?? 0) > 0 ? json(200, { estado: a, version: f.version + 1 }) : json(409, { error: 'conflicto', detalles: ['La orden cambió. Volvé a abrirla antes de continuar.'] });

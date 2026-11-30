@@ -102,6 +102,7 @@ export async function montarOtra(cuerpo, { id, nt, volver }){
       (puedeEditar && ot.id && ot.estado !== 'ejecutada' ? `<button type="button" class="ci-btn peligro" data-acc="eliminar">Eliminar</button>` : '') +
       `</div>` +
       (ot.estado === 'ejecutada' ? `<p class="ord-ayuda">Una orden ejecutada no se edita ni se elimina.</p>` : '') +
+      (def.id === 'traslado-recepcion' ? `<p class="ord-ayuda"><strong>Recepción documental.</strong> Confirmar esta orden no modifica litros, vasijas ni existencias. Registrá el ingreso físico por separado.</p>` : '') +
       (def.excel ? `<p class="ord-ayuda">Basada en la planilla «${esc(def.excel)}».</p>` : `<p class="ord-ayuda">No hay planilla original de este tipo: es un formulario provisorio.</p>`) +
       `<div class="oo-datos-cab">` +
       `<div class="ci-campo"><label for="ooNumero">N°</label><input type="text" id="ooNumero" inputmode="numeric" maxlength="4" value="${esc(ot.numero)}"${ro ? ' disabled' : ''}></div>` +

@@ -1,0 +1,4 @@
+CIW 19 - OT de traslado (Desarrollo)
+La opción Traslado - enviar utiliza el circuito existente de salida. Traslado - recibir registra una recepción documental independiente (provisoria, falta formulario oficial). No modifica stock ni vasijas automáticamente: el motor actual no cuenta con un movimiento de entrada externa. La incorporación física requiere definir y probar sus reglas antes de automatizarla. Exige bodegas distintas, lote, vasija y litros previstos; al ejecutar exige litros recibidos, responsable y justificación de diferencias. Utiliza tabla ordenes_otras ya migrada (0011), sin nuevas migraciones. No se modifican configuraciones ni impresoras.
+Prueba local: node --experimental-strip-types --test test-local/ciw-12-otras-ot.test.mjs
+Validar en Desarrollo antes de integrar al original.

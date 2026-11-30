@@ -105,3 +105,36 @@ export function movimientoHijo(padre, hijo, usuario, hoy){
     cargado_por: usuario || '', cargado_el: hoy,
   };
 }
+
+/* Asistente completo: usa las mismas columnas editables de la grilla.
+ * Copiar identificación no crea un linaje ni copia existencias. */
+export function pasosLoteCompleto(columnas){
+  const grupos = ['id', 'ferm', 'crianza'].map(banda => ({banda, campos: columnas.filter(c => c.banda === banda && !c.ro)}));
+  grupos[2].campos.push(...CAMPOS_ENVASE.map(k => ({ k, label: k === 'vasija_grande' ? 'Vasija grande (litros)' : 'Cantidad de envases de ' + k.slice(3) + ' L', num:true, entero:k !== 'vasija_grande' })));
+  return grupos;
+}
+export function copiarIdentificacion(vals, origen, columnas){
+  const nuevo = {...vals};
+  for (const c of columnas){
+    if (c.banda === 'id' && !c.ro && !['lote','lote_sistema'].includes(c.k)) nuevo[c.k] = String(origen[c.k] ?? '');
+  }
+  return nuevo;
+}
+export function normalizarCamposLote(campos, vals){
+  const datos = {};
+  for (const c of campos){
+    const t = String(vals[c.k] ?? '').trim();
+    if (c.k === 'lote') continue;
+    if (c.num){
+      if (!t){ datos[c.k] = null; continue; }
+      const n = Number(t.replace(',', '.'));
+      if (!/^-?\d+(?:[.,]\d+)?$/.test(t) || !Number.isFinite(n) || n < 0 || (c.entero && !Number.isSafeInteger(n))) return {ok:false, error:c.label + ': ingresá un número válido no negativo.'};
+      datos[c.k] = n;
+    } else if (c.fecha){
+      if (t && (!/^\d{4}-\d{2}-\d{2}$/.test(t) || !Number.isFinite(Date.parse(t)) || new Date(t).toISOString().slice(0,10) !== t)) return {ok:false,error:c.label + ': fecha inválida.'};
+      datos[c.k] = t || null;
+    } else if (c.sel && !c.sel.includes(t)) return {ok:false,error:c.label + ': seleccioná una opción válida.'};
+    else datos[c.k] = t;
+  }
+  return {ok:true, datos};
+}

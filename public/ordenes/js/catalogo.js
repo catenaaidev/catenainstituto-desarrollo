@@ -3,6 +3,7 @@
  * PLANTILLAS_OT (public/lotes/js/ot-plantillas.js) + 'correccion'; un test
  * vigila que no se desincronicen. Los nombres son copia de las plantillas. */
 'use strict';
+import { DEFINICIONES } from './otras-def.js';
 
 export const TIPOS = [
   { id: 'barricas-barricas', modulo: 'lotes', nombre: 'Trasiego fin FML de barricas a barricas',
@@ -23,9 +24,9 @@ export const TIPOS = [
   { id: 'corte-achique', modulo: 'lotes', nombre: 'Corte + achique',
     desc: 'Corte y repartir lo que sobra en otras vasijas.',
     sinonimos: ['corte', 'achique', 'mezcla', 'blend'] },
-  { id: 'traslado', modulo: 'lotes', nombre: 'Traslado',
-    desc: 'Mandar vino a otra bodega.',
-    sinonimos: ['traslado', 'salida', 'envio', 'otra bodega', 'despacho'] },
+  { id: 'traslado', modulo: 'lotes', nombre: 'Traslado · enviar',
+    desc: 'Enviar vino a otra bodega (salida de inventario).',
+    sinonimos: ['traslado', 'salida', 'enviar', 'envio', 'otra bodega', 'despacho'] },
   { id: 'muestras-ot', modulo: 'lotes', nombre: 'Muestras',
     desc: 'Buscar muestras de lotes y vasijas (ensayos, cortes).',
     sinonimos: ['muestras', 'ensayos', 'cortes', 't50', 'nico', 'muestreo'] },
@@ -53,6 +54,8 @@ export const TIPOS = [
   { id: 'prensas-agregados', modulo: 'prensas', nombre: 'Agregados',
     desc: 'OT de TH2 y SO₂ para las prensas, desde la bitácora de agregados.',
     sinonimos: ['agregados', 'agregado', 'th2', 'tartarico', 'so2', 'sulfuroso'] },
+  // OT del sistema (tabla ordenes_otras): fraccionamientos y filtrado. Ver otras-def.js.
+  ...DEFINICIONES.map(d => ({ id: d.id, modulo: 'otras', nombre: d.nombre, desc: d.desc, sinonimos: d.sinonimos })),
 ];
 
 export function normalizar(s){
@@ -75,13 +78,18 @@ export function buscarTipos(q, modulosEditables){
 export function modulosEditablesDe(roles){
   const r = roles || {};
   return [...new Set(TIPOS.map(t => t.modulo))]
-    .filter(m => r[m] === 'editor' || r[m] === 'admin');
+    .filter(m => m !== 'otras' && (r[m] === 'editor' || r[m] === 'admin'));
 }
+
+/** Las OT 'otras' (fraccionamientos, filtrado) no tienen rol propio: se emiten con rol de
+ * editor/admin en Lotes o en Prensas. */
+export const puedeEmitirOtras = roles => modulosEditablesDe(roles).length > 0;
 
 // Lo que aparece en Historial sin ser un tipo que se emita desde «Nueva orden».
 const OTROS = { guia: 'Guía de trabajos' };
 
 export function nombreDeTipo(id){
+  if (id === 'traslado') return 'Traslado'; // historial y hojas existentes
   const t = TIPOS.find(x => x.id === id);
   return t ? t.nombre : (OTROS[id] || String(id ?? ''));
 }
