@@ -22,8 +22,8 @@ import { aplicarCorreccion } from './so2-bitacora.js';
 import { UNIDADES, cantidadTexto } from './agregados.js';
 import { calcCorreccionSO2, ultimoSo2Ph } from './so2-calculo.js';
 import { techoSo2OT, problemaObjetivoSo2 } from './criterios.js';
-import { panelDeOT, registradasDeOT, registrarTH2, litrosDeTanque, tanqueConfirmacionOT,
-         correccionDeOT } from './ot-correcciones.js';
+import { panelDeOT, registradasDeOT, registrarTH2, registrarAgregadoOT, productosOtroAgregado, nombreProductoOtro, OTRO_PRODUCTO, litrosDeTanque, tanqueConfirmacionOT,
+         correccionDeOT, validarCantidadAgregado, permisoRegistroOT } from './ot-correcciones.js';
 import { PADRON_INICIAL } from './vasijas-padron.js';
 import { fmtFecha, hoyLocalISO } from './fechas.js';
 
@@ -56,6 +56,7 @@ export function renderCorreccionesOT(cont, ot, otViva){
     // El operario mide los cm o confirma manualmente los litros reales.
     const litros = tanque && tanque !== tanqueActual ? '' :
       (l.extra || l.con_extras) && l.litros_previstos != null ? l.litros_previstos : (lo && lo.litros_actuales != null ? lo.litros_actuales : (l.litros_previstos ?? ''));
+    const otros = '<option value="">Elegí…</option>' + productosOtroAgregado().map(p => `<option>${esc(p)}</option>`).join('');
     const uni = UNIDADES.map(u => `<option${u === 'g' ? ' selected' : ''}>${esc(u)}</option>`).join('');
     return `<section class="otx-lote" data-lote="${escA(l.lote)}">
   <div class="otx-tit"><b>${esc(l.lote)}</b> ${esc(l.id_texto || '')}${l.vasija ? ' · ' + esc(l.vasija) : ''}</div>
@@ -79,6 +80,14 @@ export function renderCorreccionesOT(cont, ot, otViva){
     <label>Unidad<select data-k="unidad">${uni}</select></label>
     <button class="btn primary" data-reg="th2" title="Registrar en Otros agregados con la OT ${escA(ot.ot)}">✔ Registrar</button>
   </div>
+  <div class="otx-fila">
+    <span class="otx-prod">Otro agregado</span>
+    <label>Producto<select data-k="producto">${otros}</select></label>
+    <label data-otro-txt style="display:none">¿Cuál?<input class="txt" data-k="producto_txt" placeholder="nombre del producto"></label>
+    <label>Cantidad<input class="txt" data-k="cantidad_o" inputmode="decimal"></label>
+    <label>Unidad<select data-k="unidad_o">${uni}</select></label>
+    <button class="btn primary" data-reg="otro" title="Registrar en Otros agregados con la OT ${escA(ot.ot)}. Podés agregar más de uno.">＋ Agregar</button>
+  </div>
   <div class="otx-msg" data-msg></div>
   <ul class="otx-hechas" data-hechas></ul>
 </section>`;
@@ -86,13 +95,18 @@ export function renderCorreccionesOT(cont, ot, otViva){
 
   cont.innerHTML = `<div class="otx">
   <div class="otx-cab">
-    <div><b>Correcciones de esta OT</b><div class="otx-nota">Se registran en Correcciones con la OT ${esc(ot.ot)}.</div></div>
+    <div><b>Correcciones de esta OT</b><div class="otx-nota">Se registran en Correcciones con la OT ${esc(ot.ot)}. Cargá la cantidad total por lote. Repetir el mismo producto, lote y fecha actualiza ese registro; los demás productos se conservan.</div></div>
     <label>Fecha<input class="txt" type="date" id="otxFecha" value="${escA(hoyLocalISO())}"></label>
   </div>
   ${tarjetas}
 </div>`;
 
   cont.querySelectorAll('.otx-lote').forEach(sec => { _pintarTanque(sec); _pintarResultado(sec); _pintarHechas(sec, ot.ot); });
+  cont.addEventListener('change', e => {
+    if (e.target.dataset.k !== 'producto') return;
+    const sec = e.target.closest('.otx-lote');
+    if (sec) sec.querySelector('[data-otro-txt]').style.display = e.target.value === OTRO_PRODUCTO ? '' : 'none';
+  });
   cont.addEventListener('input', e => {
     const sec = e.target.closest('.otx-lote');
     if (!sec) return;
@@ -110,8 +124,11 @@ export function renderCorreccionesOT(cont, ot, otViva){
     if (!b) return;
     const sec = b.closest('.otx-lote');
     const o = otViva(ot.id);
-    if (!o || !sec) return;
+    if (!sec) return;
+    const bloqueo = permisoRegistroOT(o, sec.dataset.lote, window.CIW?.rol);
+    if (bloqueo) return _msg(sec, '<div class="msg err">' + esc(bloqueo) + '</div>');
     if (b.dataset.reg === 'so2') _registrarSO2(sec, o);
+    else if (b.dataset.reg === 'otro') _registrarOtro(sec, o);
     else _registrarTH2(sec, o);
   });
 }
@@ -163,12 +180,14 @@ function _pintarResultado(sec){
 }
 
 function _pintarHechas(sec, otN){
-  const { so2, th2 } = registradasDeOT(DATOS().analisis, otN, sec.dataset.lote);
+  const { so2, th2, otros } = registradasDeOT(DATOS().analisis, otN, sec.dataset.lote);
   const li = [
     ...so2.map(x => `<li>✓ SO₂ ${esc(fmtFecha(x.fecha))}: ${esc(_n1(x.correccion.mbk_a_agregar))} g MBK · ` +
       `${esc(_n1(x.correccion.ml_exactos))} mL <span>(${esc(_n1(x.correccion.so2_libre_actual))} → ${esc(_n1(x.correccion.so2_deseado))}` +
       `${_dondeTxt(x.correccion)})</span></li>`),
     ...th2.map(x => `<li>✓ TH2 ${esc(fmtFecha(x.fecha))}: ${esc(cantidadTexto(x.ag))}` +
+      (x.ag.registrado_por ? ` <span>(${esc(x.ag.registrado_por)})</span>` : '') + '</li>'),
+    ...otros.map(x => `<li>✓ ${esc(x.ag.producto)} ${esc(fmtFecha(x.fecha))}: ${esc(cantidadTexto(x.ag))}` +
       (x.ag.registrado_por ? ` <span>(${esc(x.ag.registrado_por)})</span>` : '') + '</li>'),
   ];
   sec.querySelector('[data-hechas]').innerHTML = li.join('') || '<li class="otx-nada">Nada registrado todavía.</li>';
@@ -212,6 +231,8 @@ function _registrarSO2(sec, ot){
 
 function _registrarTH2(sec, ot){
   const fecha = _fecha(sec); if (!fecha) return;
+  const v = validarCantidadAgregado(_val(sec, 'cantidad'), _val(sec, 'unidad'));
+  if (!v.ok) return _msg(sec, '<div class="msg err">' + esc(v.error) + '</div>');
   if (!DATOS().analisis) DATOS().analisis = [];
   const snap = registrarTH2(DATOS().analisis, { lote: sec.dataset.lote, fecha,
     cantidad: _val(sec, 'cantidad'), unidad: _val(sec, 'unidad'), ot: ot.ot,
@@ -220,5 +241,23 @@ function _registrarTH2(sec, ot){
   markDirty();
   _msg(sec, '<div class="msg ok">✓ TH2 registrado en Otros agregados. Se guarda solo en unos segundos.</div>');
   sec.querySelector('[data-k="cantidad"]').value = '';
+  _pintarHechas(sec, ot.ot);
+}
+
+function _registrarOtro(sec, ot){
+  const fecha = _fecha(sec); if (!fecha) return;
+  if (window.CIW?.rol === 'lector') return;
+  const producto = nombreProductoOtro(_val(sec, 'producto'), _val(sec, 'producto_txt'));
+  if (!producto) return _msg(sec, '<div class="msg err">Elegí el producto (o escribí cuál en «Otro…»).</div>');
+  const v = validarCantidadAgregado(_val(sec, 'cantidad_o'), _val(sec, 'unidad_o'));
+  if (!v.ok) return _msg(sec, '<div class="msg err">' + esc(v.error) + '</div>');
+  if (!DATOS().analisis) DATOS().analisis = [];
+  const snap = registrarAgregadoOT(DATOS().analisis, { lote: sec.dataset.lote, fecha, producto,
+    cantidad: _val(sec, 'cantidad_o'), unidad: _val(sec, 'unidad_o'), ot: ot.ot,
+    quien: usuarioActual() || 'desconocido', cuando: new Date().toISOString() });
+  if (!snap) return _msg(sec, '<div class="msg err">Poné la cantidad de ' + esc(producto) + '.</div>');
+  markDirty();
+  _msg(sec, '<div class="msg ok">✓ ' + esc(producto) + ' registrado en Otros agregados. Podés agregar otro. Se guarda solo en unos segundos.</div>');
+  sec.querySelector('[data-k="cantidad_o"]').value = '';
   _pintarHechas(sec, ot.ot);
 }

@@ -10,7 +10,7 @@ import { bloquesDeOT } from './ot-bloques.js';
 import { armarCorreccion, esAnulada } from './so2-bitacora.js';
 import { buscarVasija } from './vasijas-padron.js';
 import { litrosPorCm } from './cubicacion.js';
-import { agregadosVigentes, normalizarItem, registrarAgregados } from './agregados.js';
+import { agregadosVigentes, normalizarItem, registrarAgregados, AGREGADOS_COMUNES, UNIDADES } from './agregados.js';
 import { esEjecutado } from './ot-movimientos.js';
 import { extrasDeOT, nombreExtra, restoDestino1, esChicas, destinoDeLote } from './ot-destinos.js';
 import { tipoDestino } from './propuesta-ot.js';
@@ -55,7 +55,7 @@ export function panelDeOT(ot, analisis){
   if (!esEjecutado(ot)) return { consulta: false, lotes };
   const con = lotes.filter(l => {
     const r = registradasDeOT(analisis, ot.ot, l.lote);
-    return r.so2.length || r.th2.length;
+    return r.so2.length || r.th2.length || r.otros.length;
   });
   return con.length ? { consulta: true, lotes: con } : null;
 }
@@ -64,7 +64,7 @@ export function panelDeOT(ot, analisis){
  *  { so2: [{fecha, correccion}], th2: [{fecha, ag}] }, por fecha. */
 export function registradasDeOT(analisis, otN, lote){
   const OT = _txt(otN), L = _txt(lote);
-  const so2 = [], th2 = [];
+  const so2 = [], th2 = [], otros = [];
   for (const a of (analisis || [])){
     if (_txt(a.lote) !== L) continue;
     const c = a.correccion;
@@ -72,13 +72,60 @@ export function registradasDeOT(analisis, otN, lote){
       so2.push({ fecha: a.fecha_analisis || c.fecha || '', correccion: c });
     }
     for (const ag of agregadosVigentes(a)){
-      if (_txt(ag.ot_n) === OT && _txt(ag.producto).toUpperCase() === 'TH2'){
-        th2.push({ fecha: a.fecha_analisis || '', ag });
-      }
+      if (_txt(ag.ot_n) !== OT) continue;
+      if (_txt(ag.producto).toUpperCase() === 'TH2') th2.push({ fecha: a.fecha_analisis || '', ag });
+      else otros.push({ fecha: a.fecha_analisis || '', ag });
     }
   }
   const porFecha = (x, y) => x.fecha < y.fecha ? -1 : x.fecha > y.fecha ? 1 : 0;
-  return { so2: so2.sort(porFecha), th2: th2.sort(porFecha) };
+  return { so2: so2.sort(porFecha), th2: th2.sort(porFecha), otros: otros.sort(porFecha) };
+}
+
+/** Los productos que se ofrecen en "Otro agregado": la lista comun sin TH2
+ *  (tiene su renglon) mas "Otro…", que habilita escribir el nombre. */
+export const OTRO_PRODUCTO = 'Otro…';
+export const productosOtroAgregado = () => [...AGREGADOS_COMUNES.filter(p => p !== 'TH2'), OTRO_PRODUCTO];
+
+/** El nombre del producto de un renglon "Otro agregado": si se eligio "Otro…"
+ *  vale el texto escrito (vacio si no escribio nada). */
+export function nombreProductoOtro(elegido, texto){
+  const e = _txt(elegido);
+  return e === OTRO_PRODUCTO || e === '' ? _txt(texto) : e;
+}
+
+/** Solo cantidades efectivamente medidas: no texto, cero, negativos ni unidades inventadas. */
+export function validarCantidadAgregado(cantidad, unidad){
+  const raw = _txt(cantidad);
+  const n = /^[+]?(?:\d+(?:[.,]\d+)?|[.,]\d+)$/.test(raw) ? Number(raw.replace(',', '.')) : NaN;
+  if (!Number.isFinite(n) || n <= 0) return { ok: false, error: 'Ingresá una cantidad numérica mayor a cero.' };
+  if (!UNIDADES.includes(_txt(unidad))) return { ok: false, error: 'Elegí una unidad válida.' };
+  return { ok: true, cantidad: n, unidad: _txt(unidad) };
+}
+
+/** La tarjeta puede haber quedado abierta cuando se actualizó la OT viva. */
+export function permisoRegistroOT(ot, lote, rol){
+  if (rol === 'lector') return 'Tu usuario tiene permiso de solo lectura.';
+  if (!ot || esEjecutado(ot) || !_txt(ot.ot)) return 'La OT ya no está pendiente. Volvé a abrirla para consultar.';
+  if (!_txt(lote) || !lotesACorregir(ot).some(l => l.lote === _txt(lote))) return 'El lote ya no pertenece a esta OT. Volvé a abrirla.';
+  return '';
+}
+
+/** Registra UN agregado cualquiera (quitosano, un nutriente, "Otro"...) de un
+ *  lote con la OT. Se pueden registrar varios: cada producto distinto se suma;
+ *  repetir el MISMO producto con la misma OT, lote y fecha lo reemplaza (es
+ *  corregir el dato). MUTA `analisis`. Devuelve el snap, o null si falta
+ *  producto o cantidad. */
+export function registrarAgregadoOT(analisis, { lote, fecha, producto, cantidad, unidad, ot, quien, cuando }){
+  const v = validarCantidadAgregado(cantidad, unidad);
+  if (!v.ok || !_txt(lote) || !_txt(ot) || !_txt(fecha)) return null;
+  const item = normalizarItem({ producto, cantidad: v.cantidad, unidad: v.unidad });
+  if (!item) return null;
+  const OT = _txt(ot), P = item.producto.toUpperCase();
+  const snap = registrarAgregados(analisis, { lote, fecha, items: [item], ot: OT, quien, cuando });
+  const otros = (snap.antes || []).filter(ag => agregadosVigentes({ agregados: [ag] }).length &&
+    _txt(ag.ot_n) === OT && _txt(ag.producto).toUpperCase() !== P);
+  if (otros.length) snap.ref.agregados = [...snap.ref.agregados, ...otros];
+  return snap;
 }
 
 /** Registra el TH2 de un lote con la OT. MUTA `analisis`. Devuelve el snap de
@@ -88,8 +135,9 @@ export function registradasDeOT(analisis, otN, lote){
  *  para no borrar otro agregado registrado con la misma OT (quitosano, etc.),
  *  se le pasan de nuevo los que no son TH2. */
 export function registrarTH2(analisis, { lote, fecha, cantidad, unidad, ot, quien, cuando }){
-  const item = normalizarItem({ producto: 'TH2', cantidad, unidad });
-  if (!item || item.cantidad == null) return null;
+  const v = validarCantidadAgregado(cantidad, unidad);
+  if (!v.ok || !_txt(lote) || !_txt(ot) || !_txt(fecha)) return null;
+  const item = normalizarItem({ producto: 'TH2', cantidad: v.cantidad, unidad: v.unidad });
   const OT = _txt(ot);
   const snap = registrarAgregados(analisis, { lote, fecha, items: [item], ot: OT, quien, cuando });
   // Los otros de esa OT en ese registro vuelven tal cual estaban (con su
@@ -143,8 +191,11 @@ export function tanqueConfirmacionOT(padron, lote, ot, tarjeta){
   return buscarUnico(lote?.vasija_actual);
 }
 
+/* Prioridad: la vasija de la tarjeta, luego el destino de ESTA OT y, solo como
+ * ultimo recurso, vasija_actual (se pisa con la ultima propuesta aplicada en
+ * cualquier OT, asi que no dice a donde va esta). */
 export function tanquePropuesto(padron, lote, ot, vasija){
-  for (const t of [vasija, lote && lote.vasija_actual, ot && ot.destino]){
+  for (const t of [vasija, ot && ot.destino, ot && ot.destino_real, lote && lote.vasija_actual]){
     const v = _txt(t) && buscarVasija(padron, t);
     if (v) return String(v.num);
   }
