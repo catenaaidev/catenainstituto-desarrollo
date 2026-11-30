@@ -78,18 +78,21 @@
   .estado[hidden]{display:none}
   .estado-panel + .estado-panel{margin-top:12px}
   .estado-panel[hidden]{display:none}
-  .estado-panel summary{display:flex;align-items:center;justify-content:space-between;gap:8px 12px;flex-wrap:wrap;cursor:pointer;list-style:none;padding:10px 12px;min-height:44px;border:1px solid var(--line);border-radius:10px;background:#fff}
+  .estado-panel summary{display:flex;align-items:center;justify-content:space-between;gap:8px 12px;flex-wrap:nowrap;cursor:pointer;list-style:none;padding:8px 12px;min-height:48px;border:1px solid var(--line);border-radius:10px;background:#fff}
   .estado-panel summary::-webkit-details-marker{display:none}
   .estado-panel summary:hover{border-color:var(--mal)}
   .estado-panel summary:focus-visible{outline:2px solid var(--mal);outline-offset:2px}
   .estado-panel summary .estado-encabezado{font-size:12px;font-weight:600;letter-spacing:.2em;text-transform:uppercase;color:var(--muted);margin:0}
-  .estado-accion{display:inline-flex;align-items:center;gap:8px;color:var(--mal);font-size:12.5px;font-weight:600}
-  .estado-accion::after{content:"";width:7px;height:7px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg);margin:0 3px 3px}
-  .estado-panel[open] .estado-accion::after{transform:rotate(225deg);margin:3px 3px 0}
+  .estado-accion{display:inline-flex;align-items:center;gap:8px;flex-shrink:0;margin-left:auto;color:var(--mal);font-size:12.5px;font-weight:600}
+  .estado-flecha{display:grid;place-items:center;width:34px;height:34px;border:1px solid currentColor;border-radius:8px;flex-shrink:0;background:#fff;color:var(--mal)}
+  .estado-flecha svg{width:22px;height:22px;display:block;transform:rotate(0deg)}
+  .estado-panel summary:hover .estado-flecha{background:var(--mal);color:#fff}
+  .estado-panel[open] .estado-flecha svg{transform:rotate(180deg)}
   .estado-panel[open] .estado-mostrar,.estado-panel:not([open]) .estado-ocultar{display:none}
   .estado-panel[open] summary{margin-bottom:10px}
   .estado-recuento{font-size:12px;font-weight:400;color:var(--muted);letter-spacing:0;text-transform:none}
-  .estado-titulo{display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap}
+  .estado-titulo{display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap;min-width:0}
+  @media(max-width:480px){.estado-accion .estado-mostrar,.estado-accion .estado-ocultar{display:none}.estado-panel summary .estado-encabezado{letter-spacing:.1em}}
   .alertas{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}
   .al{display:flex;flex-direction:column;gap:6px;padding:14px 16px;border:1px solid var(--line);border-left-width:4px;border-radius:10px;background:#fff;height:100%}
   .al.alto{border-left-color:var(--mal);background:#FDF3F2}
@@ -151,11 +154,11 @@
   <div class="tit"><p id="fecha"></p><h1><span id="hola">Hola</span>, ¿qué hacemos <em>hoy</em>?</h1><p class="sub">Tocá una tarjeta para entrar. Lo que cargás se guarda solo.</p></div>
   <section id="estado" class="estado" aria-labelledby="estado-t" hidden>
     <details id="estado-alertas" class="estado-panel" open>
-      <summary><span class="estado-titulo"><span class="estado-encabezado" id="estado-t">Estado de hoy</span><span id="estado-recuento" class="estado-recuento"></span></span><span class="estado-accion" aria-hidden="true"><span class="estado-mostrar">Mostrar</span><span class="estado-ocultar">Ocultar</span></span></summary>
+      <summary><span class="estado-titulo"><span class="estado-encabezado" id="estado-t">Estado de hoy</span><span id="estado-recuento" class="estado-recuento"></span></span><span class="estado-accion" aria-hidden="true"><span class="estado-mostrar">Mostrar</span><span class="estado-ocultar">Ocultar</span><span class="estado-flecha"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg></span></span></summary>
       <div id="estado-cuerpo" aria-live="polite"></div>
     </details>
     <details id="estado-config" class="estado-panel" open hidden>
-      <summary><span class="estado-encabezado">Configuración</span><span class="estado-accion" aria-hidden="true"><span class="estado-mostrar">Mostrar</span><span class="estado-ocultar">Ocultar</span></span></summary>
+      <summary><span class="estado-encabezado">Configuración</span><span class="estado-accion" aria-hidden="true"><span class="estado-mostrar">Mostrar</span><span class="estado-ocultar">Ocultar</span><span class="estado-flecha"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg></span></span></summary>
       <div id="estado-config-cuerpo"></div>
     </details>
   </section>

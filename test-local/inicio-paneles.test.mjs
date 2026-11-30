@@ -49,3 +49,11 @@ test('Error de API conserva acceso a los modulos y muestra aviso en el encabezad
   await c.cargarTablero();assert.equal(e.estado.hidden,false);assert.equal(e['estado-config'].hidden,true);
   assert.equal(e['estado-recuento'].textContent,'No disponible');assert.match(e['estado-cuerpo'].innerHTML,/Los módulos siguen disponibles/);
 });
+
+test('Flecha explicita a la derecha, sin saltos de linea y con orientacion segun estado',()=>{
+  assert.equal((html.match(/class="estado-flecha"/g)||[]).length,2);
+  assert.match(html,/\.estado-panel summary\{[^}]*flex-wrap:nowrap/);
+  assert.match(html,/\.estado-accion\{[^}]*margin-left:auto/);
+  assert.match(html,/\.estado-panel\[open\] \.estado-flecha svg\{transform:rotate\(180deg\)\}/);
+  assert.match(html,/\.estado-flecha\{[^}]*width:34px;height:34px/);
+});
