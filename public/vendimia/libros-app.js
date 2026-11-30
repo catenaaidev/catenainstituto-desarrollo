@@ -1,6 +1,6 @@
 import {aplicarCompartidos} from './compartidos.js?v=8';
-import {VERSION,CAMPOS_ID,ETAPAS,ESTADO_ETAPA,SIGUIENTE_ESTADO,norm,normVasija,integrarMediciones,ponerValor,fijarFechaMolienda,filtrar,enriquecer,graficoSVG} from './v6.js?v=9';
-import {crearPanel,misOrdenes,administrar} from './lote.js?v=11';
+import {VERSION,CAMPOS_ID,ETAPAS,ESTADO_ETAPA,SIGUIENTE_ESTADO,norm,normVasija,integrarMediciones,ponerValor,fijarFechaMolienda,filtrar,enriquecer,graficoSVG} from './v6.js?v=10';
+import {crearPanel,misOrdenes,administrar} from './lote.js?v=12';
 import {OFICIALES,inicializar,montarFormulario} from './formularios-flujo.js?v=9';
 import {leerBorrador,guardarBorrador,borrarBorrador} from './borradores.js';
 const $=id=>document.getElementById(id),ciw=window.CIW||{},escribe=['admin','editor'].includes(ciw.rol);

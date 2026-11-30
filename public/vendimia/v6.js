@@ -1,6 +1,6 @@
 // Vendimia V6: piezas sin estado (testeables en Node) usadas por libros-app.js.
 export const VERSION = 'V8 · 2026-11-27';
-export const CAMPOS_ID = [['lote_sistema','LOTE SISTEMA'],['variedad','VARIEDAD'],['distrito','DISTRITO'],['proyecto','PROYECTO'],['vinedo','VIÑEDO'],['ct','CT'],['clon','CLON'],['id_texto','ID'],['organico_convencional','ORGÁNICO / CONVENCIONAL'],['origen','ORIGEN']];
+export const CAMPOS_ID = [['variedad','VARIEDAD'],['distrito','DISTRITO'],['proyecto','PROYECTO'],['vinedo','VIÑEDO'],['ct','CT'],['clon','CLON'],['id_texto','ID'],['organico_convencional','ORGÁNICO / CONVENCIONAL'],['origen','ORIGEN']];
 export const ETAPAS = [
  ['precarga','Precarga de identificación',null],['ot_ingreso','OT de ingreso y molienda','molienda-ch-v1'],['analisis_iniciales','Análisis iniciales','tintos-v1'],
  ['agregados','Agregados','B005 OT agregados siembra.xlsx'],['nutrientes','Agregado de nutrientes','Agregado de nutrientes'],['seguimiento_fa','Seguimiento de FA','brix-v1'],

@@ -60,7 +60,7 @@ export function evaluarFinFA(c: any, azRed: number | null) {
 // ---------- OT ----------
 const RECETA = ['producto', 'dosis', 'unidad_dosis', 'cantidad', 'unidad', 'instrucciones', 'responsable'];
 /** Campos de Información ID que un lote debe tener completos (los usa también el tablero de inicio). */
-export const CAMPOS_IDENTIFICACION = ['lote_sistema', 'variedad', 'distrito', 'proyecto', 'vinedo', 'ct', 'clon', 'id_texto', 'organico_convencional', 'origen'];
+export const CAMPOS_IDENTIFICACION = ['variedad', 'distrito', 'proyecto', 'vinedo', 'ct', 'clon', 'id_texto', 'organico_convencional', 'origen'];
 export const faltantesReceta = (d: Fila) => RECETA.filter(k => !txt(d?.[k]));
 const ETIQUETA: Fila = { th2: 'Corrección de acidez (TH2)', siembra: 'Siembra de levaduras', nutrientes: 'Agregado de nutrientes', movimiento: 'Movimiento de vasijas', descube: 'Descube', desvinado: 'Desvinado', agregado: 'Agregado' };
 async function nuevoNumero(env: Env): Promise<string> {

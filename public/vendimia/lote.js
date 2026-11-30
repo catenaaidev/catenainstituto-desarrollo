@@ -1,6 +1,6 @@
 // Vendimia V7: panel de trabajo por lote y vasija (formularios web para tablet).
 // Todas las reglas las valida el servidor; acá se muestran y se cargan.
-import {graficoSVG,normVasija,CAMPOS_ID} from './v6.js?v=8';
+import {graficoSVG,normVasija,CAMPOS_ID} from './v6.js?v=10';
 import {fichaVasija,datosRegistro,presente,curvaResumen} from './resumen.js?v=1';
 
 const $ = id => document.getElementById(id);
