@@ -58,7 +58,8 @@ export function abrirConfirmarOT(ot, onListo){
   const st = { ot, onListo, tipo: tipoDestino(ot.plantilla), corte: !!(ot.lote_corte && ot.lote_corte.lote),
                entradas: null, mapa: null, propuesta: null, paso: 1, noTocar: new Set(),
                operario: '', pasos: false, comentario: '', aplicada: false, faltan: [],
-               agregados: [], ignorados: new Set(), sobrantes: [] };
+               agregados: [], ignorados: new Set(), sobrantes: [],
+               consulta: { token: crypto.randomUUID(), id: String(ot.id || '') } };
   // Corte + achique: el vino termina en las vasijas definitivas, no en el pulmon.
   st.achique = st.corte && !!(ot.achique && ot.achique.destinos && ot.achique.destinos.length);
   st.entradas = {
@@ -302,7 +303,7 @@ function _paso1(st){
     : st.tipo === 'tanque'
     ? 'Elegí el tanque y cargá los <b>cm de merma</b> medidos; si el tanque no tiene tabla, cargá los litros.'
     : 'Cargá cuántas barricas quedaron llenas y agregá las que quedaron mermas con sus litros.'}</p>
-${accesosConfirmacionOT(window.CIW)}
+${accesosConfirmacionOT(window.CIW, st.consulta)}
 ${_dlVasijas()}${corte}
 <div class="otc-scroll"><table class="otc-tabla"><thead><tr><th>Lote</th><th>Previstos</th><th>Destino</th></tr></thead>
 <tbody>${filas}</tbody></table></div>
@@ -851,18 +852,6 @@ function _cambiosInventario(st, ks){
   return cambiosBarricas((st.mapa && st.mapa.escaneos_ot) || [], items, lotes);
 }
 
-/* Accesos al Inventario y a Lotes que vuelven a esta misma OT (parametro
- * `volver`: la pestana de Lotes sigue abierta, esto es un respaldo). */
-function _accesosInventarioHTML(st){
-  const volver = encodeURIComponent('/lotes/?ot=' + encodeURIComponent(st.ot.ot) + '#ordenes');
-  const roles = (window.CIW && window.CIW.modulos) || {};
-  const link = (url, txt) => `<a href="${escA(url)}" target="_blank" rel="noopener noreferrer">${esc(txt)}</a>`;
-  const l = [];
-  if (roles.barriles) l.push(link('/barriles/?volver=' + volver + '#' + (roles.barriles === 'admin' ? 'inventario' : 'consulta'), 'Inventario'));
-  l.push(link('/lotes/?ot=' + encodeURIComponent(st.ot.ot) + '#lotes', 'Lotes'));
-  return `<p class="otc-accesos" style="margin:10px 0 0;font-size:13px;color:var(--muted)">Ver en: ${l.join(' · ')} <small>(se abren en otra pestaña; esta OT te espera acá)</small></p>`;
-}
-
 /* El Inventario hoy vs como quedara: se consulta por numero de barrica. */
 async function _pintarInventario(st, cambios){
   const box = $('otcInv');
@@ -908,16 +897,15 @@ function _paso2(st){
   mostrarOverlay(`<div id="otcRaiz">
 <h3 style="margin:0 0 4px">✓ Confirmar ${esc(st.ot.ot)} · 2 de 2: así queda cada lote</h3>
 <p style="margin:0 0 12px;color:var(--muted);font-size:13px">${conMapa
-    ? 'El <b>después</b> sale de lo que el escáner registró con esta OT en el Mapa de Barriles; donde el Mapa no tiene nada, de lo que dice la OT.'
-    : 'El Mapa de Barriles no tiene escaneos de esta OT: el <b>después</b> sale de lo que dice la OT.'}
+    ? 'El <b>después</b> sale de lo que el escáner registró con esta OT en el Inventario de barricas; donde el Mapa no tiene nada, de lo que dice la OT.'
+    : 'El Inventario de barricas no tiene escaneos de esta OT: el <b>después</b> sale de lo que dice la OT.'}
 Revisá cada lote: si algo no se trasegó, corregí <b>Se trasegaron</b> o <b>Quedan</b> en su tipo de vasija. Todos los lotes se aplican, salvo los que marques <b>No tocar</b>.</p>
-${accesosConfirmacionOT(window.CIW)}
+${accesosConfirmacionOT(window.CIW, st.consulta)}
 ${avisoCorte}
 <div class="otc-scroll"><table class="otc-tabla"><thead><tr><th>Lote</th><th>Antes</th><th>Después</th><th>Litros</th><th>Merma</th><th></th></tr></thead>
 <tbody>${filas}</tbody></table></div>
 <div style="margin-top:12px"><b>Inventario de barriles</b> <span style="color:var(--muted);font-size:13px">— al aplicar, estas barricas se actualizan solas en el Inventario.</span>
   <div id="otcInv" style="margin-top:6px;font-size:13px">Consultando el Inventario…</div></div>
-${_accesosInventarioHTML(st)}
 <div class="msg err" id="otcErr2" style="display:none;margin-top:10px"></div>
 <div style="margin-top:18px;display:flex;gap:8px;justify-content:flex-end">
   <button class="btn" id="otcVolver">← Volver</button>
