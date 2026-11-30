@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Vasija · Inventario CIW</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<style>
+:root{--tinta:#101828;--muted:#667085;--linea:#e4e7ec;--vino:#8e1f45;--fondo:#f5f6f8;--ok:#2f6b3f;--mal:#b42318}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.5 system-ui,sans-serif;color:var(--tinta);background:var(--fondo)}
+main{max-width:760px;margin:auto;padding:20px 16px 48px}
+.eyebrow{font-size:11px;letter-spacing:2px;font-weight:700;color:var(--vino)}
+h1{font-size:34px;margin:4px 0 2px}
+.sub{color:var(--muted);margin:0 0 14px}
+.estado{display:inline-block;padding:4px 12px;border-radius:999px;background:var(--vino);color:#fff;font-weight:600;font-size:13px;letter-spacing:.04em}
+.estado.vacia{background:#98a2b3}
+.cinta{display:inline-block;margin-left:8px;padding:4px 12px;border-radius:999px;background:#d92d20;color:#fff;font-weight:600;font-size:13px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:18px 0}
+.dato{background:#fff;border:1px solid var(--linea);border-radius:12px;padding:12px 14px}
+.dato small{display:block;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+.dato b{display:block;font-size:20px;margin-top:2px;overflow-wrap:anywhere}
+.dato.fuera b{color:var(--mal)}
+section{background:#fff;border:1px solid var(--linea);border-radius:14px;padding:16px 18px;margin:14px 0}
+section .grid{margin:6px 0 0}
+h2{font-size:15px;margin:0 0 8px}
+ul{list-style:none;margin:0;padding:0}
+li{padding:7px 0;border-top:1px solid var(--linea);font-size:14px}
+li:first-child{border-top:0}
+li .f{color:var(--muted);font-size:12.5px;margin-right:6px}
+.vacio{color:var(--muted);margin:0;font-size:14px}
+.estado-carga{padding:14px;border:1px solid var(--linea);border-radius:12px;background:#fff}
+.pie{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:18px;font-size:13px;color:var(--muted)}
+.pie a{color:var(--vino);font-weight:600}
+</style></head><body><main>
+<span class="eyebrow">CATENA INSTITUTE OF WINE · INVENTARIO</span>
+<h1 id="titulo">Vasija</h1>
+<p class="sub" id="sub"></p>
+<div id="cuerpo"><p class="estado-carga">Cargando…</p></div>
+<div class="pie"><a href="/inventario/">← Inventario</a><span id="actualizado"></span></div>
+</main>
+<script>
+(function(){
+  'use strict';
+  var q = new URLSearchParams(location.search);
+  var num = (q.get('num') || '').trim();
+  var tipo = (q.get('tipo') || '').trim();
+  var cuerpo = document.getElementById('cuerpo');
+
+  /* Todo texto que viene del servidor entra por textContent, nunca por innerHTML. */
+  function el(tag, cls, txt){ var e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; }
+  function dato(rotulo, valor, fuera){ var d = el('div', 'dato' + (fuera ? ' fuera' : '')); d.appendChild(el('small', '', rotulo)); d.appendChild(el('b', '', valor == null || valor === '' ? '—' : String(valor))); return d; }
+  function fmt(n, dec){ return n == null ? '—' : Number(n).toLocaleString('es-AR', { maximumFractionDigits: dec == null ? 0 : dec }); }
+  function fecha(f){ var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(f || ''); return m ? m[3] + '/' + m[2] + '/' + m[1] : (f || ''); }
+  function lista(titulo, filas, vacio){
+    var s = el('section'); s.appendChild(el('h2', '', titulo));
+    if (!filas.length) { s.appendChild(el('p', 'vacio', vacio)); return s; }
+    var ul = el('ul');
+    filas.forEach(function(t){ var li = el('li'); if (t.f) li.appendChild(el('span', 'f', t.f)); li.appendChild(document.createTextNode(t.t)); ul.appendChild(li); });
+    s.appendChild(ul); return s;
+  }
+  function aviso(texto){ cuerpo.textContent = ''; cuerpo.appendChild(el('p', 'estado-carga', texto)); }
+
+  function irALogin(){
+    location.replace('/login.html?volver=' + encodeURIComponent(location.pathname + location.search));
+  }
+
+  function dibujar(d){
+    var esB = d.tipo === 'barrica';
+    document.getElementById('titulo').textContent = (esB ? 'Barrica ' : 'Vasija ') + d.num;
+    document.title = (esB ? 'Barrica ' : 'Vasija ') + d.num + ' · Inventario CIW';
+    var sub = [];
+    if (d.vasija && d.vasija.tipo) sub.push(d.vasija.tipo + (d.vasija.cap_real ? ' · ' + fmt(d.vasija.cap_real) + ' L' : ''));
+    if (d.vasija && d.vasija.marca) sub.push(d.vasija.marca);
+    if (d.vasija && d.vasija.fuera_padron) sub.push('fuera del padrón');
+    document.getElementById('sub').textContent = sub.join(' · ');
+    cuerpo.textContent = '';
+    var cab = el('div');
+    cab.appendChild(el('span', 'estado' + (/^VAC/i.test(d.estado) ? ' vacia' : ''), d.estado || '—'));
+    if (d.cinta_roja) cab.appendChild(el('span', 'cinta', 'Cinta roja: ' + d.cinta_roja.motivo));
+    cuerpo.appendChild(cab);
+
+    var g = el('div', 'grid');
+    g.appendChild(dato('Lote', d.lote));
+    g.appendChild(dato('Litros', d.litros == null ? (d.lotes && d.lotes.length > 1 ? 'varios lotes' : null) : fmt(d.litros) + ' L'));
+    g.appendChild(dato('Variedad', d.variedad));
+    if (d.etapa) g.appendChild(dato('Etapa', d.etapa));
+    cuerpo.appendChild(g);
+
+    var a = d.ultimo_analisis;
+    if (a) {
+      var fu = a.fuera || [], ga = el('div', 'grid');
+      ga.appendChild(dato('SO₂ libre', a.so2_libre == null ? null : fmt(a.so2_libre, 1) + ' mg/L', fu.indexOf('so2_libre') >= 0));
+      ga.appendChild(dato('pH', a.ph == null ? null : fmt(a.ph, 2), fu.indexOf('ph') >= 0));
+      ga.appendChild(dato('AV', a.av == null ? null : fmt(a.av, 2) + ' g/L', fu.indexOf('av') >= 0));
+      ga.appendChild(dato('Análisis del', fecha(a.fecha)));
+      var s = el('section'); s.appendChild(el('h2', '', 'Último análisis')); s.appendChild(ga); cuerpo.appendChild(s);
+    } else {
+      cuerpo.appendChild(lista('Último análisis', [], d.lote ? 'Este lote todavía no tiene análisis (o tu usuario no accede a Lotes).' : 'La vasija no tiene lote asignado.'));
+    }
+    if (d.lotes && d.lotes.length > 1) cuerpo.appendChild(lista('Lotes en la vasija', d.lotes.map(function(l){ return { f: l.lote, t: [l.variedad, l.etapa].filter(Boolean).join(' · ') }; }), ''));
+    if (d.observacion) cuerpo.appendChild(lista('Observación de la última recorrida', [{ f: fecha(d.ultima_recorrida), t: d.observacion }], ''));
+    cuerpo.appendChild(lista('OT pendientes', (d.ot_pendientes || []).map(function(o){ return { f: fecha(o.fecha), t: 'OT ' + o.ot + (o.plantilla ? ' · ' + o.plantilla : '') }; }), 'No hay órdenes pendientes que la nombren.'));
+    cuerpo.appendChild(lista('Últimos movimientos', (d.movimientos || []).map(function(m){
+      var partes = [m.tipo, m.lote && ('lote ' + m.lote), m.lote_destino && ('→ ' + m.lote_destino), m.vasija_origen && ('de ' + m.vasija_origen), m.vasija_destino && ('a ' + m.vasija_destino), m.litros != null && (fmt(m.litros) + ' L'), m.ot && ('OT ' + m.ot)].filter(Boolean);
+      return { f: fecha(m.fecha), t: partes.join(' · ') };
+    }), 'Sin movimientos registrados.'));
+    document.getElementById('actualizado').textContent = 'Actualizado ' + new Date().toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' });
+  }
+
+  async function cargar(){
+    if (!num) { aviso('Falta el número de vasija en la dirección (?num=…).'); return; }
+    var url = '/api/vasija?num=' + encodeURIComponent(num) + (tipo ? '&tipo=' + encodeURIComponent(tipo) : '');
+    try {
+      var r = await fetch(url, { cache: 'no-store', credentials: 'same-origin' });
+      if (r.status === 401) { irALogin(); return; }
+      if (r.status === 403) { aviso('Tu usuario no tiene acceso a esta información. Pedile acceso a un administrador.'); return; }
+      if (r.status === 404) { aviso('No encontré la vasija ' + num + ' en el inventario.'); return; }
+      if (!r.ok) throw new Error('http ' + r.status);
+      dibujar(await r.json());
+    } catch (e) {
+      if (!cuerpo.querySelector('.grid')) aviso('No se pudo cargar. Revisá la conexión e intentá de nuevo.');
+    }
+  }
+  cargar();
+  setInterval(function(){ if (!document.hidden) cargar(); }, 30000);
+})();
+</script></body></html>

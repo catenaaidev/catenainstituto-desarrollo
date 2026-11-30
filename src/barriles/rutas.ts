@@ -9,6 +9,7 @@
 
 import { identidad, puedeEscribir, puedeLeer, marcarSesion } from '../auth';
 import { json } from '../respuestas';
+import { postCintaRoja } from './cinta-roja';
 import { contarPerdidas, idsPerdidos, superanUmbral, type ColeccionLista, type Estado } from './guardas';
 
 const MODULO = 'barriles';
@@ -87,7 +88,7 @@ export async function rutasBarriles(
     return json(403, {
       error: 'sin_permiso',
       detalles: [
-        `${id?.email ?? 'este usuario'} no tiene acceso al Mapa de Barriles. Pedíselo a un administrador.`,
+        `${id?.email ?? 'este usuario'} no tiene acceso al Inventario de barricas. Pedíselo a un administrador.`,
       ],
     });
   }
@@ -173,12 +174,15 @@ export async function rutasBarriles(
     });
   }
 
+  // ---------- POST /cinta-roja ----------
+  if (ruta === '/cinta-roja' && req.method === 'POST') return postCintaRoja(req, env, ctx);
+
   // ---------- POST /estado ----------
   if (ruta === '/estado' && req.method === 'POST') {
     if (!puedeEscribir(id)) {
       return json(403, {
         error: 'sin_permiso',
-        detalles: ['tu usuario es de solo lectura en el Mapa de Barriles.'],
+        detalles: ['tu usuario es de solo lectura en el Inventario de barricas.'],
       });
     }
 

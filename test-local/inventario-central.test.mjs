@@ -14,11 +14,13 @@ test('Inventario: visible al lado de Reporte, y solo con rol de origen',()=>{
 });
 test('Catalogo: no inventa permisos, y barriles distingue admin y consulta',()=>{
  assert.deepEqual(inventarios({prensas:'admin'}),[]);
- assert.deepEqual(inventarios({barriles:'lector'}).map(x=>x.href),['/barriles/#consulta']);
- assert.deepEqual(inventarios({barriles:'editor'}).map(x=>x.href),['/barriles/#consulta']);
- assert.deepEqual(inventarios({barriles:'admin'}).map(x=>x.href),['/barriles/#inventario']);
- assert.deepEqual(inventarios({lotes:'admin'}).map(x=>x.id),['tanques','padron']);
- assert.equal(inventarios({lotes:'lector',barriles:'admin'}).length,3);
+ const hrefBarricas = m => inventarios(m).find(x => x.id === 'barriles').href;
+ assert.equal(hrefBarricas({barriles:'lector'}),'/barriles/#consulta');
+ assert.equal(hrefBarricas({barriles:'editor'}),'/barriles/#consulta');
+ assert.equal(hrefBarricas({barriles:'admin'}),'/barriles/#inventario');
+ // Además del hub: QR de vasijas (Lotes o Barriles), Insumos secos (Lotes) y Etiquetas (Barriles).
+ assert.deepEqual(inventarios({lotes:'admin'}).map(x=>x.id),['tanques','padron','qr','insumos']);
+ assert.equal(inventarios({lotes:'lector',barriles:'admin'}).length,6);
 });
 test('Portal: Worker first, autenticacion y autorizacion de modulo',()=>{
  for(const p of ['wrangler.jsonc','wrangler.dev.jsonc']) for(const u of ['/inventario','/inventario/','/inventario/index.html']) assert.ok(leer(p).includes(JSON.stringify(u)));

@@ -1,0 +1,10 @@
+CIW 09 - INTEGRACION SOBRE catenainstitute desarrollo(1).zip
+Cinco archivos modificados y una prueba nueva. Ningun otro archivo del proyecto cambia.
+Aplicar desde la raiz del proyecto. El ZIP de parche contiene los archivos de codigo en sus rutas originales.
+Comprobar antes con git status y guardar los cambios locales. Si la base difiere, revisar el diff antes de sustituir.
+Pruebas: node --experimental-strip-types --test test-local/vendimia-*.test.mjs
+Regresion: node --experimental-strip-types --test test-local/*.test.mjs
+Vendimia: 31/31. Regresion: 112/114; base sin parche: 106/108, las mismas dos fallas (Guia: draggable; Catalogo: enlaces adicionales). No se cambiaron esos modulos ni sus pruebas.
+20 demos validas y selectores de Vendimia verificados por inspeccion automatica; no es prueba visual de las demos.
+No se ejecuto Vitest completo ni se desplego. Sin nuevas migraciones ni cambios de configuracion.
+Pendientes: recetas aprobadas, layout OenoFOSS, criterio Chenin, integracion de criterios post-descube/crianza, validacion fin FA, tablet e impresoras fisicas.

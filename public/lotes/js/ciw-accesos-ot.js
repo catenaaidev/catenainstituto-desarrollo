@@ -4,7 +4,7 @@ export function accesosConfirmacionOT(ctx, consulta){
   const roles = ctx.modulos || {};
   const puede = m => ['admin','editor','lector'].includes(roles[m]);
   const links = [];
-  if (puede('barriles')) links.push(['/barriles/#' + (roles.barriles === 'admin' ? 'inventario' : 'consulta'), 'Inventario'], ['/barriles/#' + (roles.barriles === 'admin' ? 'mapa' : 'buscar'), 'Mapa de barriles']);
+  if (puede('barriles')) links.push(['/barriles/#' + (roles.barriles === 'admin' ? 'inventario' : 'consulta'), 'Inventario'], ['/barriles/#' + (roles.barriles === 'admin' ? 'mapa' : 'buscar'), 'Inventario de barricas']);
   if (puede('lotes')) links.push(['/lotes/#lotes','Lotes'], ['/lotes/#inventario-tanques','Tanques']);
   if (consulta && (puede('barriles') || puede('lotes'))) links.push(['/inventario/','Inventario central']);
   links.push(['/','Sistema']);

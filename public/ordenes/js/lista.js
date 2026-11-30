@@ -1,14 +1,14 @@
 /* ===== Órdenes de trabajo — lista, URL y enlaces (puro) ===== */
 'use strict';
 
-const VISTAS = ['nueva', 'pendientes', 'historial', 'guia'];
+const VISTAS = ['nueva', 'pendientes', 'historial', 'guia', 'otra'];
 /* Los filtros de Pendientes / Historial son los embudos de los títulos:
  * n (N°, texto), tipo ("modulo:tipo", varios), desde/hasta, lote, est
  * (estado) y emitio (varios), mas el orden ("col-asc|desc"). modulo y q son
  * de la barra vieja: ya no tienen control, pero un enlace guardado sigue
  * filtrando igual. Los valores de varios van separados por | en la URL. */
-const CLAVES = ['v', 'modulo', 'tipo', 'desde', 'hasta', 'q', 'n', 'numeros', 'fechas', 'lote', 'est', 'emitio', 'orden', 'impresa'];
-export const FILTROS = CLAVES.filter(k => k !== 'v' && k !== 'orden' && k !== 'impresa');
+const CLAVES = ['v', 'modulo', 'tipo', 'desde', 'hasta', 'q', 'n', 'numeros', 'fechas', 'lote', 'est', 'emitio', 'orden', 'impresa', 'otra', 'nt'];
+export const FILTROS = CLAVES.filter(k => !['v', 'orden', 'impresa', 'otra', 'nt'].includes(k));
 export const ESTADO_LIMPIO = Object.freeze(Object.fromEntries(CLAVES.map(k => [k, ''])));
 
 export const lista = v => String(v || '').split('|').map(x => x.trim()).filter(Boolean);
@@ -89,7 +89,7 @@ export function conEtiquetaModulo(filas, modulosConRol){
   // ignorara acá, un usuario con rol en un solo módulo vería la etiqueta en
   // todas las filas apenas hubiera una guía impresa en la lista.
   return (modulosConRol || []).length > 1 ||
-    new Set((filas || []).filter(o => o.modulo !== 'guia').map(o => o.modulo)).size > 1;
+    new Set((filas || []).filter(o => o.modulo !== 'guia' && o.modulo !== 'otras').map(o => o.modulo)).size > 1;
 }
 
 export const contarPendientes = ordenes => (ordenes || []).filter(o => o.estado === 'pendiente').length;
@@ -112,10 +112,13 @@ const _volver = v => '&volver=' + encodeURIComponent(v || '/ordenes/');
 
 export const urlAbrir = (o, volver) => o.modulo === 'guia'
   ? '/ordenes/?v=guia&impresa=' + encodeURIComponent(o.id)
+  : o.modulo === 'otras'
+  ? '/ordenes/?v=otra&otra=' + encodeURIComponent(o.id)
   : '/' + o.modulo + '/?orden=' + encodeURIComponent(o.id) + _volver(volver);
 
 /* Toda OT no ejecutada (ni anulada) se edita en su modulo; las ejecutadas son solo lectura. */
 export const puedeEditarEnOrdenes = o => !!o && o.modulo !== 'guia' && o.estado === 'pendiente';
 
-export const urlNueva = (t, volver) =>
-  '/' + t.modulo + '/?orden=' + encodeURIComponent('nueva:' + t.id) + _volver(volver);
+export const urlNueva = (t, volver) => t.modulo === 'otras'
+  ? '/ordenes/?v=otra&nt=' + encodeURIComponent(t.id)
+  : '/' + t.modulo + '/?orden=' + encodeURIComponent('nueva:' + t.id) + _volver(volver);

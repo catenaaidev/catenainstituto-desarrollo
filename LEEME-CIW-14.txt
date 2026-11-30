@@ -1,0 +1,35 @@
+CIW 14 - Cosechas historicas: auditoria y preparacion segura
+
+Este parche agrega una herramienta local; no modifica la web ni D1.
+No ejecuta el importador antiguo (que reemplaza documentos completos).
+
+1. Descomprimir en el repositorio de DESARROLLO.
+2. node --test test-local/ciw-14-historicos.test.mjs
+3. Obtener respaldos de solo lectura con la configuracion de desarrollo:
+   npx wrangler d1 execute catenainstitute-desarrollo --remote --json --command "SELECT modulo, version, json FROM documento WHERE modulo='lotes'" > "$HOME/Downloads/CIW14-lotes.json"
+   npx wrangler d1 execute catenainstitute-desarrollo --remote --json --command "SELECT modulo, version, json FROM documento WHERE modulo='prensas'" > "$HOME/Downloads/CIW14-prensas.json"
+4. Auditar cada respaldo:
+   node scripts/historico-preparar.mjs --modulo lotes --doc "$HOME/Downloads/CIW14-lotes.json" --auditar
+   node scripts/historico-preparar.mjs --modulo prensas --doc "$HOME/Downloads/CIW14-prensas.json" --auditar
+5. Conseguir los Excel originales historicos y convertirlos segun su formato.
+   El conversor existente de Prensas usa scripts/leer-excel-prensas.py y
+   scripts/convertir-prensas.mjs. El conversor de Lotes migrar_excel.py es
+   externo a este repositorio. Revisar formatos antes de usarlo.
+6. Preparar un candidato local, ejemplo para Lotes 2022 con el JSON ya convertido:
+   node scripts/historico-preparar.mjs --modulo lotes --doc "$HOME/Downloads/CIW14-lotes.json" --anio 2022 --anio-json "$HOME/Downloads/lotes-2022-convertido.json" --salida "$HOME/Downloads/CIW14-lotes-2022-revision"
+   Para Prensas cambiar modulo, respaldo, origen y carpeta de salida.
+
+La carpeta nueva contiene informe.json y, si no hay bloqueos,
+ documento-propuesto.json. El candidato NO se ha aplicado a D1.
+No usar scripts/importar.mjs --piso-la-web para este paso.
+El candidato tiene version propuesta (version previa + 1); no es un
+payload listo para enviar por POST /datos. Antes de aplicar: revisar las
+fuentes, comparar la version de la base vigente y usar un mecanismo de
+escritura que respete concurrencia, permisos y auditoria. No importar si
+el ano ya tiene registros: requiere conciliacion por identidad.
+La preparacion actual comprende LOTES y ANALISIS; otras secciones del
+origen con filas requieren revision individual. Los archivos de origen
+no se modifican. No compartir los respaldos sin autorizacion.
+
+Validacion local: 11 pruebas nuevas + 63 de regresion, 74 aprobadas.
+Sin migraciones ni despliegue necesario para esta herramienta.

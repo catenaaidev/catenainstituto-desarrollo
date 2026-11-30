@@ -219,10 +219,10 @@ function _otPintarPaginas(){
     const sufijo = _otMapas.length > 1 ? ` (${i + 1} de ${_otMapas.length})` : '';
     return `<div class="orden-hoja oh-mapa">` +
       hojaTop() +
-      `<div class="oh-titulo">Mapa de barriles${sufijo}</div>` +
+      `<div class="oh-titulo">Inventario de barricas${sufijo}</div>` +
       hojaMetaEditable(meta) +
       hojaBanda(banda) +
-      `<img class="oh-mapa-img" src="${m.src}" alt="Mapa de barriles">` +
+      `<img class="oh-mapa-img" src="${m.src}" alt="Inventario de barricas">` +
       `<input class="oh-mapa-pie" data-mapapieot="${i}" value="${escA(m.pie || '')}" placeholder="Escribí una descripción de la imagen…">` +
     `</div>`;
   });
@@ -283,13 +283,13 @@ async function _otCargarBarriles(fresco = false){
     const r = await fetch(API + '/barriles?lotes=' + encodeURIComponent(lotes.join(',')));
     if (!r.ok){
       const e = await r.json().catch(() => ({}));
-      _otAvisar('No pude leer el Mapa de Barriles' + (e.error ? ': ' + e.error : '.'), 'error');
+      _otAvisar('No pude leer el Inventario de barricas' + (e.error ? ': ' + e.error : '.'), 'error');
       return false;
     }
     Object.assign(_otPorLote, (await r.json()).por_lote || {});
     return true;
   } catch (e){
-    _otAvisar('No pude leer el Mapa de Barriles (¿sin conexión?).', 'error');
+    _otAvisar('No pude leer el Inventario de barricas (¿sin conexión?).', 'error');
     return false;
   }
 }
@@ -889,8 +889,8 @@ export function renderOrden(){
       <h3 class="oc-sec-t" id="ocT2"><span class="oc-n">2</span>Muestreo por barril</h3>
       <p class="oc-hint">Sin columna Barril, sacan la muestra de cualquier barril. «Barriles específicos» pone todos los barriles llenos de cada lote, uno por fila: quitá los que no quieras. «Sortear» elige uno por lote, rotando entre los menos muestreados.</p>
       <div class="oc-row">
-        <button class="btn oc-ghost" id="btnOtBarrilElegir" title="Pone todos los barriles llenos de cada lote (del Mapa de Barriles), uno por fila. Quitá con ✕ los que no quieras.">✎ Elegir barriles específicos</button>
-        <button class="btn oc-strong" id="btnOtDado" title="Sortear un barril lleno al azar de cada lote de la orden (del inventario del Mapa de Barriles). Volver a apretar cambia el barril.">🎲 Sortear barriles</button>
+        <button class="btn oc-ghost" id="btnOtBarrilElegir" title="Pone todos los barriles llenos de cada lote (del Inventario de barricas), uno por fila. Quitá con ✕ los que no quieras.">✎ Elegir barriles específicos</button>
+        <button class="btn oc-strong" id="btnOtDado" title="Sortear un barril lleno al azar de cada lote de la orden (del inventario del Inventario de barricas). Volver a apretar cambia el barril.">🎲 Sortear barriles</button>
         <button class="btn oc-ghost" id="btnOtSinSorteo" title="Quitar la columna Barril: la orden vuelve a ser genérica y en la bodega sacan la muestra de cualquier barril. No se anota nada como muestreado." style="display:none">✕ Quitar columna Barril</button>
       </div>
       <div class="oc-note" id="otDadoMsg" aria-live="polite"></div>

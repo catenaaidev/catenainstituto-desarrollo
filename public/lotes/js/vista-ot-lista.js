@@ -12,7 +12,8 @@
 'use strict';
 
 import { $, esc, escA, DATOS, markDirty, guardar, usuarioActual, overlayMinimizado } from './nucleo.js';
-import { avisar, confirmar } from './dialogos.js';
+import { avisar, confirmar, pedir } from './dialogos.js';
+import { puedeRevertir, planReversion, revertirOT, motivoValido, MOTIVO_MIN } from './ot-reversion.js';
 import { etiquetaPdf, desfaseCarpeta } from './ot-pdf.js';
 import { chipCarpeta, cablearChipsCarpeta } from './guardar-ot.js';
 import { estado as estadoCarpeta, listarSerie } from './carpeta-ot.js';
@@ -202,7 +203,7 @@ function _pintarCab(ot){
     ? 'Escribí sobre la hoja: la tabla de muestras y los pasos se guardan solos.'
     : 'Escribí sobre la hoja para cambiar pasos, casilleros y título (solo cambia el papel).';
   cab.innerHTML =
-    `<span><b>${esc(ot.ot)}</b> · ${edit ? textoEdit : 'OT ejecutada: solo lectura.'}</span>` +
+    `<span id="otlTitulo"><b>${esc(ot.ot)}</b> · ${edit ? textoEdit : 'OT ejecutada: solo lectura.'}</span>` +
     '<span class="otl-botones">' +
       (edit && tieneTextosPropios(ot) ? '<button class="btn" id="otlPlantilla" title="Descartar todo lo escrito sobre la hoja de esta OT">↺ Volver al original</button>' : '') +
       (acc.editar ? '<button class="btn" id="otlEditar" title="' + (mu ? 'Escribí sobre la hoja: la tabla de muestras y los pasos se guardan solos' : 'Corregir el N°, lotes, vasijas, destino o lote del corte de esta OT pendiente') + '">✎ Editar</button>' : '') +
@@ -211,6 +212,10 @@ function _pintarCab(ot){
       '<button class="btn primary" id="otlImprimir">🖨 Imprimir</button>' +
     '</span>';
   $('otlImprimir').addEventListener('click', () => _imprimir(id));
+  // Escondite (solo admin): Alt+clic sobre el título de una OT ejecutada.
+  if (puedeRevertir(ot, (window.CIW && window.CIW.modulos || {}).lotes) && $('otlTitulo')){
+    $('otlTitulo').addEventListener('click', e => { if (e.altKey) _revertirEjecutada(id); });
+  }
   if ($('otlEditar')) $('otlEditar').addEventListener('click', () => {
     const o = _otViva(id);
     if (!o) return;
@@ -253,6 +258,30 @@ function _pintarCab(ot){
     await guardar(false);
     _cb.onCambio();
   });
+}
+
+/* "Volver a no ejecutada": caso excepcional, solo admin, pide motivo y
+ * confirmacion explicita (ver ot-reversion.js). */
+async function _revertirEjecutada(id){
+  const ot = _otViva(id);
+  if (!ot || !puedeRevertir(ot, (window.CIW && window.CIW.modulos || {}).lotes)) return;
+  const { vuelven, sinDeshacer } = planReversion(DATOS(), ot);
+  const aviso = (vuelven.length ? 'Vuelven a como estaban antes: lote(s) ' + vuelven.join(', ') + '.\n' : 'No hay cambios en lotes para deshacer.\n') +
+    (sinDeshacer.length ? '\nNO se pueden deshacer solos (cambiaron después o no están): lote(s) ' + sinDeshacer.map(x => x.lote).join(', ') +
+      '. Quedan como están y hay que corregirlos a mano.\n' : '') +
+    '\nQueda registrado quién, cuándo y por qué.';
+  if (!await confirmar({ titulo: 'Volver la ' + ot.ot + ' a no ejecutada', texto: aviso, si: 'Continuar', no: 'Cancelar', peligro: true })) return;
+  const motivo = await pedir({ titulo: 'Motivo', texto: 'Obligatorio (mínimo ' + MOTIVO_MIN + ' caracteres).', si: 'Volver a no ejecutada', campo: { valor: '' } });
+  if (motivo == null) return;
+  if (!motivoValido(motivo)){ avisar('Falta el motivo: no se cambió nada.', { tipo: 'mal' }); return; }
+  const viva = _otViva(id);
+  if (!viva || !esEjecutado(viva)){ avisar('La OT ya no está ejecutada: no se cambió nada.', { tipo: 'mal' }); _cb.onCambio(); return; }
+  const r = revertirOT(DATOS(), viva, { motivo, autor: usuarioActual(), fecha: hoyLocalISO() });
+  if (!r.ok){ avisar(r.error, { tipo: 'mal' }); return; }
+  markDirty();
+  _soloPendientes = false;
+  await guardar(false);
+  _cb.onCambio();
 }
 
 function _pintarDer(foco){

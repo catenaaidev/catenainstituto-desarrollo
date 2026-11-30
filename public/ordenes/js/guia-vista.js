@@ -16,6 +16,9 @@
 import { crearSync } from './guia-sync.js';
 import { hojaGuia, extrasGuia } from './guia-hoja.js';
 import { fotoImpresa } from './guia.js';
+import { cablearArrastre } from './guia-arrastre.js';
+import { documentoGuia } from './otras-hoja.js';
+import { abrirDialogoImpresion } from './imprimir-programar.js';
 import { proponerNumero, chipCarpeta, cablearChipsCarpeta, imprimirYGuardar } from '../../lotes/js/guardar-ot.js';
 import { fijarEntornoOT } from '../../lotes/js/entorno-ot.js';
 
@@ -31,6 +34,7 @@ export function montarGuia(cuerpo, { volver }){
   const quien = (window.CIW && (window.CIW.nombre || window.CIW.email)) || '';
   let arrastre = null;
   let _foco = null;   // data-id del renglón recién agregado, para ponerle el cursor
+  let _focoAgarre = null;   // data-id del renglón movido con el teclado: el agarre recupera el foco
 
   // guardar-ot.js (de Lotes) abre su diálogo "Imprimir y guardar" con estas dos.
   // Los números de la web llegan por /ordenes/api/numeros: datos/numerosWeb vacíos.
@@ -49,7 +53,7 @@ export function montarGuia(cuerpo, { volver }){
   let _numero = '';   // N° propuesto o tipeado; no es parte de la guía viva
 
   cuerpo.innerHTML = `<div class="gt-vista">` +
-    `<div class="gt-barra"><button type="button" class="ci-btn" id="gtImprimir">Imprimir</button>${chipCarpeta('principal')}` +
+    `<div class="gt-barra"><button type="button" class="ci-btn" id="gtImprimir">Imprimir</button><button type="button" class="ci-btn" id="gtProgramar" hidden>Programar impresión</button>${chipCarpeta('principal')}` +
     `<span class="gt-estado" id="gtEstado" role="status" aria-live="polite"></span></div>` +
     `<div id="gtHoja"><p class="ord-msg">Cargando la guía…</p></div><div id="gtExtras"></div>` +
     `</div>`;
@@ -73,6 +77,7 @@ export function montarGuia(cuerpo, { volver }){
       if (e === 'error-carga'){ $h.innerHTML = `<p class="ord-msg">No se pudo cargar la guía. Probá recargar.</p>`; return; }
       if (e === 'cargado'){
         // Un lector imprime sin número (como antes): ni carpeta ni N° propuesto.
+        vista.querySelector('#gtProgramar').hidden = !sync.estado().puedeEditar;
         if (!sync.estado().puedeEditar) vista.querySelector('.ot-carpeta')?.remove();
         else proponer();   // resuelve después del primer pintado: ahí ya está el casillero del N°
       }
@@ -94,6 +99,7 @@ export function montarGuia(cuerpo, { volver }){
       const fechaTxt = String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0') + '/' + d.getFullYear();
       $h.innerHTML = hojaGuia(guia, ordenes, { fechaTxt, anio: String(d.getFullYear()), puedeEditar, volver, numero: _numero });
       if (_foco){ $h.querySelector(`.gt-txt[data-id="${CSS.escape(_foco)}"]`)?.focus(); _foco = null; }
+      if (_focoAgarre){ $h.querySelector(`.gt-agarre[data-id="${CSS.escape(_focoAgarre)}"]`)?.focus(); _focoAgarre = null; }
     }
     // Los <details> (Hechas / Órdenes ocultas) se vuelven a armar en cada repintado
     // (click, guardado, carga en vivo…): sin esto, se cerrarían solos cada vez.
@@ -116,6 +122,7 @@ export function montarGuia(cuerpo, { volver }){
 
   vista.addEventListener('click', e => {
     if (e.target.closest('#gtImprimir')) return imprimir();
+    if (e.target.closest('#gtProgramar')) return programar();
     if (e.target.closest('#gtReintentar')) return sync.reintentar();
     const b = e.target.closest('button[data-acc]');
     if (!b) return;
@@ -139,41 +146,14 @@ export function montarGuia(cuerpo, { volver }){
     if (['tipo', 'quitar', 'mostrar', 'deshacer'].includes(acc)) return sync.ejecutar({ op: acc, id });
   });
 
-  // El agarre no interfiere con los links ni los textos editables. Las flechas
-  // siguen disponibles con teclado y en pantallas táctiles.
-  const limpiarMarca = () => vista.querySelectorAll('.gt-antes,.gt-despues').forEach(r => r.classList.remove('gt-antes','gt-despues'));
-  const terminarArrastre = () => { arrastre = null; limpiarMarca(); pintar(); };
-  const destinoArrastre = e => {
-    const r = e.target.closest?.('.gt-r[data-id]');
-    if (!arrastre || !r || r.dataset.id === arrastre || !$h.contains(r)) return null;
-    const rect = r.getBoundingClientRect();
-    return { r, posicion: e.clientY < rect.top + rect.height / 2 ? 'antes' : 'despues' };
-  };
-  vista.addEventListener('dragstart', e => {
-    const agarre = e.target.closest?.('.gt-agarre');
-    if (!agarre || !sync.estado().puedeEditar || !e.dataTransfer) return;
-    arrastre = agarre.closest('.gt-r').dataset.id;
-    e.dataTransfer.effectAllowed = 'move';
-    e.dataTransfer.setData('text/plain', arrastre);
-    if (document.activeElement?.isContentEditable && vista.contains(document.activeElement)) document.activeElement.blur();
+  // Reordenar arrastrando el agarre (mouse y dedo) o con ↑/↓ sobre él; los botones ▲▼ siguen.
+  // Mientras dura el gesto, `arrastre` frena el repintado de la hoja (pintar()).
+  cablearArrastre(vista, $h, {
+    puedeEditar: () => sync.estado().puedeEditar,
+    alEstado: id => { arrastre = id; if (!id) pintar(); },
+    alSoltar: (id, destino, posicion) => sync.ejecutar({ op: 'mover-a', id, destino, posicion }),
+    alMoverConTeclado: (id, delta) => { _focoAgarre = id; sync.ejecutar({ op: 'mover', id, delta }); },
   });
-  vista.addEventListener('dragover', e => {
-    limpiarMarca();
-    const d = destinoArrastre(e);
-    if (!d || !sync.estado().puedeEditar) return;
-    e.preventDefault();
-    if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
-    d.r.classList.add('gt-' + d.posicion);
-  });
-  vista.addEventListener('drop', e => {
-    const d = destinoArrastre(e);
-    if (!d || !sync.estado().puedeEditar) return;
-    e.preventDefault();
-    const id = arrastre;
-    arrastre = null; limpiarMarca();
-    sync.ejecutar({ op: 'mover-a', id, destino: d.r.dataset.id, posicion: d.posicion });
-  });
-  vista.addEventListener('dragend', terminarArrastre);
 
   // Texto de un renglón y firmas: se aplica al tipear (sin repintar la hoja) y se guarda con demora.
   vista.addEventListener('input', e => {
@@ -231,6 +211,18 @@ export function montarGuia(cuerpo, { volver }){
       window.CI?.avisar?.('Se imprimió la ' + r.numero + ' pero no quedó en el Historial. Avisá a sistemas.', { tipo: 'mal' });
     }
     await proponer();
+  }
+
+  /* Programar la impresión de la guía: queda la FOTO de la hoja de este momento
+   * (una impresión semanal sale siempre con este contenido). */
+  async function programar(){
+    const { guia, ordenes, puedeEditar } = sync.estado();
+    if (!guia || !puedeEditar) return;
+    await sync.guardarYa();
+    const hoy = new Date(), p = n => String(n).padStart(2, '0');
+    const fecha = hoy.getFullYear() + '-' + p(hoy.getMonth() + 1) + '-' + p(hoy.getDate());
+    const html = documentoGuia(fotoImpresa(sync.estado().guia, sync.estado().ordenes), { numero: /^[0-9]{4}$/.test(_numero) ? _numero : '', fecha });
+    await abrirDialogoImpresion({ origen: 'guia', id: 'viva', numero: /^[0-9]{4}$/.test(_numero) ? _numero : '', html });
   }
 
   sync.cargar();

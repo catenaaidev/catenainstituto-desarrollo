@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Insumos · CIW</title>
+<link rel="stylesheet" href="/shared/estilo.css">
+<style>
+  body{margin:0;background:var(--bg);color:var(--txt);font:14px/1.45 var(--sans)}
+  main{max-width:1000px;margin:0 auto;padding:18px 16px 60px}
+  .tabs{display:flex;gap:0;border-bottom:1px solid var(--rule);margin:6px 0 16px;overflow-x:auto}
+  .tabs button{flex:1 0 auto;background:none;border:0;border-bottom:3px solid transparent;padding:12px 16px;min-height:var(--ci-tap);font:500 14px var(--sans);color:var(--muted);cursor:pointer}
+  .tabs button[aria-selected=true]{color:var(--txt);border-bottom-color:var(--accent)}
+  .tabs .n{display:inline-block;min-width:18px;margin-left:6px;padding:0 5px;background:var(--nook);color:#fff;border-radius:var(--ci-r);font-size:11px;line-height:18px}
+  .panel{background:var(--panel);border:1px solid var(--line);padding:16px;margin-bottom:14px}
+  .panel h2{margin:0 0 10px;font:500 22px var(--serif)}
+  .fila{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end}
+  .fila>*{flex:1 1 140px}
+  .fila .fijo{flex:0 0 auto}
+  .ci-campo input,.ci-campo select,.ci-campo textarea{box-sizing:border-box}
+  video{width:100%;max-height:300px;background:#000;display:block;margin-bottom:10px}
+  .grande{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+  .grande .ci-btn{justify-content:center;min-height:64px;font-size:17px}
+  .stock{font:500 34px var(--serif)}
+  .stock small{font:13px var(--sans);color:var(--muted)}
+  .falta td{background:var(--nook-tinte)}
+  .falta td:first-child{box-shadow:inset 3px 0 0 var(--nook)}
+  .tabla-w{overflow-x:auto}
+  .vacio{color:var(--muted);padding:14px 0}
+  .ci-tabla td.acc{text-align:right;white-space:nowrap}
+  #aviso{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:1100;display:flex;flex-direction:column;gap:8px;width:min(520px,calc(100% - 32px))}
+  #aviso div{background:#1C1B19;color:#ECE8E1;border-left:3px solid #ECE8E1;padding:11px 14px;box-shadow:0 10px 30px -14px rgba(28,27,25,.55)}
+  #aviso .ok{border-left-color:#9DB08F}#aviso .mal{border-left-color:#D9727E}
+  #modal{position:fixed;inset:0;background:rgba(28,27,25,.4);z-index:1000;display:none;align-items:flex-start;justify-content:center;overflow:auto;padding:16px}
+  #modal.abierto{display:flex}
+  #modal .caja{background:var(--panel);border:1px solid var(--txt);border-top:3px solid var(--txt);width:min(480px,100%);padding:18px 20px;margin:auto}
+  #modal h2{margin:0 0 6px;font:500 24px var(--serif)}
+  #modal .pie{display:flex;gap:8px;justify-content:flex-end;margin-top:16px;flex-wrap:wrap}
+  #modal .pie .ci-btn{flex:1 1 120px;justify-content:center}
+  .err{color:var(--nook);font-size:13px;min-height:1.2em;margin:8px 0 0}
+  @media(max-width:760px){main{padding:12px 12px 60px}.ci-tabla{font-size:12.5px}}
+</style>
+</head>
+<body>
+<main>
+  <div class="ci-pg-head">
+    <div><h1>Insumos secos</h1>
+    <p>Stock de corchos, cápsulas, etiquetas, cajas y productos enológicos secos. El stock sale de los movimientos: para corregirlo se carga un ajuste con su motivo.</p></div>
+  </div>
+  <div class="tabs" role="tablist" id="tabs">
+    <button role="tab" data-vista="escanear">Escanear</button>
+    <button role="tab" data-vista="stock">Stock</button>
+    <button role="tab" data-vista="faltantes">Faltantes<span class="n" id="n-falt" hidden></span></button>
+    <button role="tab" data-vista="movimientos">Movimientos</button>
+  </div>
+  <section id="v-escanear" hidden></section>
+  <section id="v-stock" hidden></section>
+  <section id="v-faltantes" hidden></section>
+  <section id="v-movimientos" hidden></section>
+</main>
+<div id="aviso" aria-live="polite"></div>
+<div id="modal" role="dialog" aria-modal="true"><div class="caja" id="caja"></div></div>
+<script src="/insumos/js/app.js"></script>
+</body>
+</html>

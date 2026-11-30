@@ -163,7 +163,7 @@ export async function postOtBarricas(
   if (!puedeEscribir(idB)) {
     return json(403, {
       error: 'sin_permiso',
-      detalles: ['tu usuario no puede escribir en el Mapa de Barriles: el Inventario no se actualizó.'],
+      detalles: ['tu usuario no puede escribir en el Inventario de barricas: el Inventario no se actualizó.'],
     });
   }
 
@@ -186,7 +186,7 @@ export async function postOtBarricas(
   for (let intento = 0; intento < 3; intento++) {
     const doc = await leer(env);
     if (!Array.isArray(doc.estado?.inventario)) {
-      return json(409, { error: 'sin_inventario', detalles: ['el Mapa de Barriles todavía no tiene inventario.'] });
+      return json(409, { error: 'sin_inventario', detalles: ['el Inventario de barricas todavía no tiene inventario.'] });
     }
     const estado = structuredClone(doc.estado);
     const inventario = estado.inventario as unknown[];

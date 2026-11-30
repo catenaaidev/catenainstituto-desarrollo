@@ -316,6 +316,8 @@ if (new URLSearchParams(location.search).get('orden')){
   tr.crit td:first-child{box-shadow:inset 3px 0 0 var(--ver-mal)}
   tr.venc td{background:#faf2e0}
   tr.venc td:first-child{box-shadow:inset 3px 0 0 var(--ver-alerta)}
+  /* Sin alarmas (verde suave): solo la franja, para no chocar con el verde del organico. */
+  tr.ok td:first-child{box-shadow:inset 3px 0 0 var(--ver-ok)}
   /* ---- lote organico: verde pastel ----
    * Va DESPUES de .crit y .venc a proposito: misma especificidad (0,1,1), asi
    * que gana la ultima y un lote organico se ve verde aunque tenga alarmas. Es
@@ -413,6 +415,8 @@ if (new URLSearchParams(location.search).get('orden')){
   .legend-inline .sw{display:inline-block;width:13px;height:13px;border-radius:1px;vertical-align:-2px;margin-right:2px}
   .legend-inline .sw.crit{background:#fbeeeb;border-left:3px solid var(--ver-mal)}
   .legend-inline .sw.venc{background:#faf2e0;border-left:3px solid var(--ver-alerta)}
+  .legend-inline .sw.ok{background:#eef6ea;border-left:3px solid var(--ver-ok)}
+  .legend-inline .sw.atencion{background:#f3dd9a;border:1px solid var(--ver-alerta)}
   .legend-inline .sw.vacio{background:var(--panel2);border:1px solid var(--line);opacity:.45}
   .legend-inline .sw.org{background:#b7dba9;border:1px solid #9cc98c}
   /* Los tres de la pestaña Análisis: los dos veredictos de celda y la banda del
@@ -613,6 +617,10 @@ if (new URLSearchParams(location.search).get('orden')){
   td.dentro input.cell{color:#24451a}
   td.fuera input.cell,td.fuera{background:var(--ver-fuera) !important}
   td.fuera input.cell{color:#5a3410}
+  /* Atencion (ambar): SO2 libre sobre el techo de la configuracion. Texto oscuro: contraste AA. */
+  td.atencion input.cell,td.atencion{background:#f3dd9a !important}
+  td.atencion input.cell{color:#4a3508}
+  td.atencion.gsel,td.atencion.gsel input.cell{background:#e0c46a !important}
   /* Una celda con veredicto pinta con !important y le ganaria al fondo de la
      seleccion. Un tono mas oscuro del MISMO color deja ver las dos cosas: en
      que criterio cae Y que esta seleccionada. */
@@ -1921,6 +1929,8 @@ html.modo-ordenes-cargando #tabs,html.modo-ordenes-cargando .view{visibility:hid
         <div class="mas-grupo">Seguimiento</div>
         <button type="button" data-v="tablero">Tablero</button>
         <button type="button" data-v="cruce">Cruce con barriles</button>
+        <button type="button" data-v="linaje">Trazabilidad (linaje)</button>
+        <button type="button" data-v="registro-agregados">Registro de agregados</button>
         <div class="mas-grupo">Herramientas</div>
         <button type="button" data-v="config" hidden style="display:none!important">Configuración</button>
         <button type="button" id="btnExportarCompleto" title="Descargar todas las secciones de Lotes en un solo archivo Excel">Exportar Excel completo</button>
@@ -2120,7 +2130,9 @@ html.modo-ordenes-cargando #tabs,html.modo-ordenes-cargando .view{visibility:hid
       &nbsp;·&nbsp;
       <span class="sw crit"></span> Lote con alarmas (NO OK / sin análisis / vencido)
       &nbsp;·&nbsp;
-      <span class="sw venc"></span> Frecuencia vencida (&gt; días permitidos sin análisis)
+      <span class="sw venc"></span> Atención: frecuencia vencida (&gt; días permitidos sin análisis)
+      &nbsp;·&nbsp;
+      <span class="sw ok"></span> Dentro de criterio: sin alarmas (franja verde al borde)
       &nbsp;·&nbsp;
       <span class="sw vacio"></span> Lote sin litros (fila atenuada)
       <!-- El verde del orgánico tapa el fondo rojo/amarillo, así que un lote
@@ -2204,6 +2216,10 @@ html.modo-ordenes-cargando #tabs,html.modo-ordenes-cargando .view{visibility:hid
   <!-- CRUCE CON EL MAPA DE BARRILES -->
   <section class="view" id="tab-cruce"></section>
 
+  <!-- TRAZABILIDAD (LINAJE) y REGISTRO CENTRAL DE AGREGADOS: solo lectura -->
+  <section class="view" id="tab-linaje"></section>
+  <section class="view" id="tab-registro-agregados"></section>
+
   <!-- ORDEN DE CORRECCIÓN DE SO2 -->
   <section class="view" id="tab-ordencorr"></section>
 
@@ -2244,7 +2260,7 @@ html.modo-ordenes-cargando #tabs,html.modo-ordenes-cargando .view{visibility:hid
   <section class="view" id="tab-inventario-vasijas">
     <div class="toolbar"><a class="btn" href="/inventario/">← Inventario</a><strong>Padrón de vasijas fijas · Lotes</strong></div>
     <div class="note" style="margin-bottom:8px">
-      Tanques, piletas, huevos y foudres (las barricas están en el Mapa de Barriles). La <b>Cap REAL</b> manda;
+      Tanques, piletas, huevos y foudres (las barricas están en el Inventario de barricas). La <b>Cap REAL</b> manda;
       la tabla de cubicación pasa los cm de merma a litros al confirmar una OT. Sin tabla, se cargan los litros a mano.
     </div>
     <div id="cfgVasijas"></div>

@@ -62,7 +62,7 @@ describe('Recorrido completo por lote y vasija', () => {
     // sin revisión técnica no hay siembra
     let c = await pedir('/tecnico/confirmar-ph', { op: op(), periodo_id: pid, vasija: 'T 12', registro_id: v.ph_registro, receta });
     expect(c.status).toBe(409);
-    expect(c.body.falta.join(' ')).toMatch(/revisión técnica/);
+    expect(c.body.falta.join(' ')).toMatch(/revisión de kilos, merma y análisis/);
 
     // TH2: exige revisión y base de cálculo (no calcula desde el pH)
     expect((await pedir('/tecnico/th2', { op: op(), periodo_id: pid, vasija: 'T 12', revisado: true, datos: { ...receta, producto: '' } })).status).toBe(400);

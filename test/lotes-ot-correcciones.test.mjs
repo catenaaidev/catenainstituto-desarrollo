@@ -93,6 +93,12 @@ describe('tanques destino extra', () => {
     expect(C.tanquePropuesto(PAD, { vasija_actual: '' }, ot, 'T 214')).toBe('214');
     expect(C.tanquePropuesto(PAD, { vasija_actual: '' }, ot)).toBe('212');
   });
+  it('tanquePropuesto: el destino de la OT gana a la vasija_actual del lote (ultima aplicada en otra OT)', () => {
+    const PAD = [{ num: '214', tipo: 'T', cap_real: 7500, activa: true }, { num: '212', tipo: 'T', cap_real: 7500, activa: true }];
+    expect(C.tanquePropuesto(PAD, { vasija_actual: 'T 214' }, { destino: 'T 212' })).toBe('212');
+    expect(C.tanquePropuesto(PAD, { vasija_actual: 'T 214' }, { destino: 'T 212' }, 'T 214')).toBe('214');
+    expect(C.tanquePropuesto(PAD, { vasija_actual: 'T 214' }, {})).toBe('214');
+  });
 });
 
 describe('registradasDeOT', () => {
@@ -203,5 +209,34 @@ describe('panelDeOT', () => {
   });
   it('sin tabla de correccion en la hoja: sin panel', () => {
     expect(C.panelDeOT({ id: 'b', ot: '1', plantilla: 'traslado', estado: 'pendiente', lotes: [] }, [])).toBeNull();
+  });
+});
+
+describe('otros agregados de la OT (varios productos, "Otro")', () => {
+  const quien = { quien: 'ana', cuando: '2026-11-05T10:00:00Z' };
+  it('suma productos distintos con la misma OT y reemplaza el mismo producto', () => {
+    const an = [];
+    const base = { lote: '26100', fecha: '2026-11-05', ot: '0980', ...quien };
+    expect(C.registrarTH2(an, { ...base, cantidad: 10, unidad: 'g' })).not.toBeNull();
+    expect(C.registrarAgregadoOT(an, { ...base, producto: 'Quitosano', cantidad: '50', unidad: 'g' })).not.toBeNull();
+    expect(C.registrarAgregadoOT(an, { ...base, producto: 'Mi aditivo', cantidad: '2,5', unidad: 'kg' })).not.toBeNull();
+    expect(an[0].agregados.map(a => a.producto).sort()).toEqual(['Mi aditivo', 'Quitosano', 'TH2']);
+    C.registrarAgregadoOT(an, { ...base, producto: 'quitosano', cantidad: '70', unidad: 'g' });
+    expect(an[0].agregados.filter(a => /quitosano/i.test(a.producto)).map(a => a.cantidad)).toEqual([70]);
+    expect(an[0].agregados.length).toBe(3);
+    const r = C.registradasDeOT(an, '0980', '26100');
+    expect(r.th2.length).toBe(1);
+    expect(r.otros.map(x => x.ag.producto.toLowerCase()).sort()).toEqual(['mi aditivo', 'quitosano']);
+  });
+  it('sin producto o sin cantidad no registra', () => {
+    expect(C.registrarAgregadoOT([], { lote: '1', fecha: '2026-11-05', producto: '', cantidad: 5, unidad: 'g', ot: 'x' })).toBeNull();
+    expect(C.registrarAgregadoOT([], { lote: '1', fecha: '2026-11-05', producto: 'DAP', cantidad: '', unidad: 'g', ot: 'x' })).toBeNull();
+  });
+  it('nombreProductoOtro y la lista de productos', () => {
+    expect(C.nombreProductoOtro('Otro…', ' Bentonita ')).toBe('Bentonita');
+    expect(C.nombreProductoOtro('DAP', 'x')).toBe('DAP');
+    expect(C.nombreProductoOtro('', '')).toBe('');
+    const l = C.productosOtroAgregado();
+    expect(l).toContain('Quitosano'); expect(l).not.toContain('TH2'); expect(l.at(-1)).toBe(C.OTRO_PRODUCTO);
   });
 });

@@ -169,7 +169,7 @@
 </main>
 
 <footer><div class="in">
-  <span>Control de Prensas · Mapa de Barriles · Lotes · Vendimia · Órdenes de trabajo · Inventario</span>
+  <span>Control de Prensas · Lotes · Vendimia · Órdenes de trabajo · Inventario</span>
   <span>Los datos se guardan en la nube y se respaldan solos.</span>
 </div></footer>
 
@@ -185,13 +185,6 @@ const MODULOS = [
     nombre: 'Control de Prensas',
     desc: 'Lotes, análisis, degustaciones y órdenes de trabajo. Riesgo de SO₂ y evolución.',
     forma: 'prensa',
-    listo: true,
-  },
-  {
-    id: 'barriles',
-    nombre: 'Mapa de Barriles',
-    desc: 'Ubicación de barriles en la nave, con escaneo de códigos desde el celular.',
-    forma: 'mapa',
     listo: true,
   },
   {
@@ -211,7 +204,7 @@ const MODULOS = [
     forma: 'orden',
     listo: true,
   },
-  { id: 'inventario', nombre: 'Inventario', desc: 'Barriles, tanques y padrón de vasijas con sus cubicaciones.', forma: 'barrica', listo: true },
+  { id: 'inventario', nombre: 'Inventario', desc: 'Barricas y barriles, tanques y vasijas fijas, y el padrón con sus cubicaciones. Ubicación en la nave y escaneo desde el celular.', forma: 'barrica', listo: true },
 ];
 
 const ROLES = {
@@ -240,7 +233,7 @@ function esc(s) {
    siguen funcionando y solo se muestra un aviso discreto. Todo texto que viene
    del servidor pasa por esc() antes de ir a innerHTML. */
 const NIVELES = { alto: 'Alto', medio: 'Medio', info: 'Info' };
-const NOMBRE_MODULO = { prensas: 'Prensas', lotes: 'Lotes', barriles: 'Barriles', vendimia: 'Vendimia', ordenes: 'Órdenes' };
+const NOMBRE_MODULO = { prensas: 'Prensas', lotes: 'Lotes', barriles: 'Barricas', vendimia: 'Vendimia', ordenes: 'Órdenes' };
 const enlaceSeguro = u => (typeof u === 'string' && u.startsWith('/') && !u.startsWith('//')) ? u : '/';
 
 function tarjetaAlerta(a) {
@@ -842,5 +835,7 @@ try { Constelacion.iniciar(document.getElementById('cv')); } catch (e) { /* sin 
 })();
 </script>
 
+<script defer src="/shared/demos.js"></script>
+<script defer src="/shared/demo.js"></script>
 </body>
 </html>

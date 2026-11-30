@@ -167,7 +167,7 @@ export function pintarLotes(){
   ${_bloqueExtras(l, i)}
 </div>`;
   }).join('') + _datalistPadron() + (_mapaCaido
-    ? '<div class="msg err">El Mapa de Barriles no respondió: usá «Cantidad de barricas» o «+ vasija manual» (un nombre como «17 barricas» se descuenta al confirmar).</div>' : '');
+    ? '<div class="msg err">El Inventario de barricas no respondió: usá «Cantidad de barricas» o «+ vasija manual» (un nombre como «17 barricas» se descuenta al confirmar).</div>' : '');
 }
 
 /* En el Corte los tanques extra son de la OT (los pide su asistente), no de

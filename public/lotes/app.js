@@ -27,6 +27,8 @@ import { abrirOTUnica, emitirEnModoOrden } from './js/vista-movimientos.js';
 import { leerModoOrden, destinoDeModo, urlVolver, tituloModo } from './js/modo-ordenes.js';
 import { abrirOrdenMuestrasNueva, abrirOrdenMuestrasGuardada, precargarOrden } from './js/vista-orden.js';
 import './js/vista-cruce.js';
+import './js/vista-registro-agregados.js';
+import './js/vista-linaje.js';
 import './js/vista-orden-correccion.js';
 import { abrirAgregadosNueva, abrirAgregadosGuardada } from './js/vista-agregados.js';
 import { agregarVariedadConfig, agregarProyectoConfig, restaurarDefaultsConfig } from './js/vista-config.js';
@@ -125,7 +127,10 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   /* botones de cabecera */
   $('btnHistorial').addEventListener('click', verHistorial);
-  $('btnExportarCompleto').addEventListener('click', () => descargarDocumentoCompleto(DATOS()));
+  // Exportar: con el asistente (elegir hojas, columnas y fechas; sale como tabla de Excel).
+  // Si el asistente no cargó, sigue la exportación completa de siempre.
+  $('btnExportarCompleto').addEventListener('click', () =>
+    window.CIW_EXPORTAR_ASISTENTE ? window.CIW_EXPORTAR_ASISTENTE('lotes', DATOS()) : descargarDocumentoCompleto(DATOS()));
 
   /* cuadricula completa en todas las tablas: preferencia de pantalla de cada
      persona, guardada en su navegador como los anchos de columna */

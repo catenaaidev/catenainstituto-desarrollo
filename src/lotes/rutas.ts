@@ -14,7 +14,7 @@ import { datosDashboard, datosFicha, analisisConFlags, veredictosSueltos } from 
 import { normalizarMapa, MapaNoDisponible } from './motores/mapa';
 import { cruzar } from './motores/cruce';
 import { armarOrden } from './motores/correccion';
-import { validarOrdenesEjecutadas } from './motores/proteccion-ot';
+import { validarOrdenesEjecutadas, reversionesAplicadas, sellarReversiones } from './motores/proteccion-ot';
 import { validarTechoSo2, sellosExcepcionesSo2 } from './motores/techo-so2';
 import { ETAPAS, etapasSugeridas } from './motores/etapas';
 import { barrilesDeLotes, barrilesPorNum, escaneosDeOT } from './motores/barriles-lote';
@@ -156,10 +156,12 @@ export async function rutasLotes(
     if (vc !== va) return json(409, { error: 'conflicto', actual });
 
     // Las OT ejecutadas no se borran ni se modifican (las pendientes sí): ver proteccion-ot.ts.
-    const errores = [...validarDatos(nuevo, actual, forzar, SECCIONES_LOTES), ...validarOrdenesEjecutadas(nuevo, actual)];
+    const errores = [...validarDatos(nuevo, actual, forzar, SECCIONES_LOTES), ...validarOrdenesEjecutadas(nuevo, actual, { esAdmin: id!.rol === 'admin' })];
     if (errores.length) return json(400, { error: 'validacion', detalles: errores });
     const erroresSo2 = validarTechoSo2(nuevo, actual, { rol: id!.rol, email: id!.email, ahora: new Date().toISOString() });
     if (erroresSo2.length) return json(400, { error: 'techo_so2', detalles: erroresSo2 });
+
+    sellarReversiones(nuevo, actual, id!.email, new Date().toISOString());
 
     const meta = (nuevo.meta ??= {}) as Record<string, unknown>;
     meta.version = va + 1;
@@ -175,7 +177,12 @@ export async function rutasLotes(
       return json(409, { error: 'conflicto', actual: await leerDocumento(env) });
     }
 
-    const { texto, detalle } = resumenCambios(actual, nuevo);
+    const { texto: textoBase, detalle } = resumenCambios(actual, nuevo);
+    // Reversión de OT ejecutadas (solo admin, con motivo): queda en el historial.
+    const revs = reversionesAplicadas(nuevo, actual);
+    const texto = revs.length
+      ? `[REVERSIÓN] ${revs.map((r) => `${r.orden} (${r.motivo})`).join('; ')}. ${textoBase}` : textoBase;
+    if (revs.length) (detalle as Record<string, unknown>).reversiones = revs;
     await env.DB.prepare(
       `INSERT INTO historial (modulo, version, ts, autor, email, resumen, detalle, forzado)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -403,7 +410,7 @@ async function leerMapaBarriles(env: Env): Promise<{ version: unknown; estado: R
     .first<{ json: string }>();
   if (!fila) {
     throw new MapaNoDisponible(
-      'todavía no hay datos del Mapa de Barriles en la plataforma. Importalo antes de cruzar.',
+      'todavía no hay datos del Inventario de barricas en la plataforma. Importalo antes de cruzar.',
     );
   }
   return JSON.parse(fila.json);

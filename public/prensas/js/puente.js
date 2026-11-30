@@ -12,6 +12,9 @@ import { crearSelectorAnios } from '../../shared/selector-anios.js';
 import { crearFiltroLlenado } from '../../shared/filtro-llenado.js';
 import { esVaciado, claveTiempo, ordenarPorTiempo, ultimoAnalisis } from './reglas-lote.js';
 import * as HojasPrensas from './hojas-prensas.js';
+import * as So2Prensas from './so2-prensas.js';
+import * as MovLotes from './movimientos-lotes.js';
+import * as FormatoCond from './formato-condicional.js';
 import { leerModoOrden, destinoPrensas, tituloModoPrensas, urlVolver } from './modo-ordenes-prensas.js';
 import { fijarEntornoOT } from '../../lotes/js/entorno-ot.js';
 import { proponerNumero, chipCarpeta, cablearChipsCarpeta, imprimirYGuardar } from '../../lotes/js/guardar-ot.js';
@@ -21,7 +24,7 @@ import { avisar, informar, confirmar } from '../../lotes/js/dialogos.js';
 
 window.PrensasMods = { anioDeLote, crearSelectorAnios, crearFiltroLlenado,
                        esVaciado, claveTiempo, ordenarPorTiempo, ultimoAnalisis,
-                       ...HojasPrensas,
+                       ...HojasPrensas, ...So2Prensas, ...MovLotes, ...FormatoCond,
                        leerModoOrden, destinoPrensas, tituloModoPrensas, urlVolver,
                        fijarEntornoOT,
                        proponerNumero, chipCarpeta, cablearChipsCarpeta, imprimirYGuardar,

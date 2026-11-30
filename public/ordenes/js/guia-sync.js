@@ -9,11 +9,14 @@ import { unirGuia, aplicar, podarHechas } from './guia.js';
 
 const URL_GUIA = '/ordenes/api/guia';
 const MAX_CONFLICTOS = 3;
+// Las OT "otras" (fraccionamientos, filtrado) no tienen rol propio: se ven con cualquier rol.
+const moduloskeys = m => Object.keys(m);
 
 export function crearSync({ fetch, ahora, alCambiar = () => {}, alEstado = () => {} }){
   let _guia = null, _ordenes = [], _version = 0, _puede = false, _modulos = {};
   let _pend = [];          // operaciones aplicadas en pantalla y no aceptadas todavía
   let _timer = null, _enVuelo = null;
+  const visibles = () => { const k = moduloskeys(_modulos); return k.length ? [...k, 'otras'] : k; };
 
   async function cargar(){
     try {
@@ -21,7 +24,7 @@ export function crearSync({ fetch, ahora, alCambiar = () => {}, alEstado = () =>
       if (!r.ok) throw new Error('http ' + r.status);
       const j = await r.json();
       _ordenes = j.ordenes || []; _version = j.version || 0; _puede = !!j.puedeEditar; _modulos = j.modulos || {};
-      _guia = unirGuia(j.guia, _ordenes, Object.keys(_modulos));
+      _guia = unirGuia(j.guia, _ordenes, visibles());
       alEstado('cargado');
     } catch (_) {
       alEstado('error-carga');
@@ -31,7 +34,7 @@ export function crearSync({ fetch, ahora, alCambiar = () => {}, alEstado = () =>
 
   function ejecutar(op, { demora = 0 } = {}){
     if (!_guia || !_puede) return;
-    _guia = aplicar(_guia, op, Object.keys(_modulos));
+    _guia = aplicar(_guia, op, visibles());
     _pend.push(op);
     alCambiar();
     clearTimeout(_timer);
@@ -60,7 +63,7 @@ export function crearSync({ fetch, ahora, alCambiar = () => {}, alEstado = () =>
         _version = j.version;
         if (j.ordenes) _ordenes = j.ordenes;
         if (j.modulos) _modulos = j.modulos;
-        const modulosVisibles = Object.keys(_modulos);
+        const modulosVisibles = visibles();
         _guia = _pend.reduce((gg, op) => aplicar(gg, op, modulosVisibles), unirGuia(j.guia, _ordenes, modulosVisibles));
         alCambiar();
         if (conflictos++ < MAX_CONFLICTOS) continue;

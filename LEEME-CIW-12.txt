@@ -1,0 +1,10 @@
+CIW 12 - Filtrados y fraccionamientos
+Base: Desarrollo integrado 09 con parches 10 y 11.
+Instalar en la raiz del repositorio de DESARROLLO. No aplicar a Produccion.
+No agrega migraciones ni modifica los datos de la base. Requiere la migracion 0011 ya aplicada.
+Los cuatro tipos existentes conservan sus formularios; Filtrado permanece provisorio hasta recibir la planilla oficial.
+Correcciones: lotes en resumen, control de version en cambio de estado y eliminacion, bloqueo de doble clic durante operaciones.
+Los clientes con una pestana antigua deben recargar para enviar la version de OT en las solicitudes de estado y eliminacion.
+Pruebas locales: 9/9 nuevas (rutas con SQLite local y definiciones/hoja), 46/46 regresion 09-11.
+La suite completa Vitest/Workers y la prueba visual con datos reales no se ejecutaron en esta revision.
+No se configuro la impresora ni se desplego.

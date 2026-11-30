@@ -13,9 +13,9 @@ import { esEjecutado } from '../lotes/motores/movimientos';
 export type EstadoOrden = 'pendiente' | 'ejecutada' | 'anulada';
 
 export interface ResumenOrden {
-  modulo: 'prensas' | 'lotes' | 'guia';
+  modulo: 'prensas' | 'lotes' | 'guia' | 'otras';
   id: string;
-  fuente: 'ordenes_trabajo' | 'ordenes_correccion' | 'ordenes_hojas' | 'guia_impresas';
+  fuente: 'ordenes_trabajo' | 'ordenes_correccion' | 'ordenes_hojas' | 'guia_impresas' | 'ordenes_otras';
   /** Id de plantilla de OT ('barricas-barricas', 'traslado'…) o 'correccion'. */
   tipo: string;
   numero: string;

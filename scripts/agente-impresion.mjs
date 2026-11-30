@@ -60,8 +60,32 @@ async function ciclo() {
   }
   return true;
 }
+// Etiquetas térmicas (Datamax DPL): trabajo RAW, se envía tal cual al 9100,
+// sin convertir a PDF. 'enviado' = bytes entregados al socket (no prueba papel).
+async function apiEtiquetas(path) {
+  const r = await fetch(URL_BASE + '/api/etiquetas/agente' + path.ruta, { method: 'POST', headers: { Authorization: 'Bearer ' + TOKEN, 'Content-Type': 'application/json' }, body: JSON.stringify(path.body || {}) });
+  if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
+  return r.json();
+}
+async function cicloEtiquetas() {
+  const { trabajo } = await apiEtiquetas({ ruta: '/tomar' });
+  if (!trabajo) return false;
+  try {
+    if (trabajo.formato !== 'dpl' || typeof trabajo.dpl !== 'string') throw new Error('Formato de etiqueta no soportado.');
+    const { impresora: i } = trabajo;
+    // latin1: el DPL es ASCII + STX/CR; cada carácter = un byte, sin reinterpretar como UTF-8.
+    await raw9100(i.ip, i.puerto || 9100, Buffer.from(trabajo.dpl, 'latin1'));
+    await apiEtiquetas({ ruta: `/${trabajo.id}/resultado`, body: { ok: true } });
+    console.log(new Date().toISOString(), `Etiqueta "${trabajo.plantilla}" x${trabajo.copias} enviada a ${i.ip}:${i.puerto}`);
+  } catch (e) {
+    await apiEtiquetas({ ruta: `/${trabajo.id}/resultado`, body: { ok: false, error: String(e.message || e) } }).catch(() => {});
+    console.error(new Date().toISOString(), `Etiqueta ${trabajo.plantilla}: ${e.message}`);
+  }
+  return true;
+}
 console.log('Agente de impresión CIW iniciado.', navegador ? `PDF con ${navegador}` : 'SIN navegador para PDF');
 for (;;) {
   try { while (await ciclo()); } catch (e) { console.error(new Date().toISOString(), 'Sin conexión con CIW:', e.message); }
+  try { while (await cicloEtiquetas()); } catch (e) { console.error(new Date().toISOString(), 'Etiquetas sin conexión:', e.message); }
   await new Promise(r => setTimeout(r, ESPERA));
 }

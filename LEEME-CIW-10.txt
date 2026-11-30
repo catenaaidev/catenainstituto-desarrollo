@@ -1,0 +1,12 @@
+CIW Desarrollo - Actualizacion 10: retorno a la OT
+Base: CIW_Desarrollo_Integrado_09.zip.
+
+Los accesos de confirmacion de trasiegos abren una consulta en otra pestana del mismo sitio. El boton Volver a la OT intenta enfocar la confirmacion original y cerrar la consulta, sin recargar ni escribir datos. Si el navegador impide el cierre, permite volver manualmente. Si la confirmacion original fue cerrada, ofrece reabrir la orden guardada con advertencia: no recupera los datos no guardados.
+
+Instalar desde la raiz del repositorio de Desarrollo:
+  unzip -o "$HOME/Downloads/CIW_10_Retorno_OT.zip" -d .
+  node --experimental-strip-types --test test-local/ciw-10-retorno-ot.test.mjs test-local/configuracion-central.test.mjs test-local/lotes-navegacion.test.mjs test-local/vendimia-*.test.mjs
+  git diff --check
+
+Archivos de aplicacion: public/shared/barra.js, public/lotes/js/ciw-accesos-ot.js, public/lotes/js/vista-ot-confirmar.js. No toca migraciones, permisos, datos, impresoras o produccion.
+Pruebas ejecutadas: 46/46. Prueba interactiva Chromium bloqueada por la politica de acceso a localhost del entorno. Validar en Desarrollo con una OT de prueba antes de usar con datos reales.

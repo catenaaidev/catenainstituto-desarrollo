@@ -111,7 +111,7 @@ function _resumenTarjeta(t){
   return esc(resumenVasijas(v) || '1 vasija') +
     (v.length > 1 && ref ? ' · cantidad por vasija de ' + ref + ' L' : '') +
     (sinNum ? ` · <span title="El lote declara más envases que los barriles llenos del Mapa">${sinNum} sin número en el Mapa</span>` : '') +
-    (_barriles.get(L) === null ? ' · Mapa de Barriles no disponible' : '');
+    (_barriles.get(L) === null ? ' · Inventario de barricas no disponible' : '');
 }
 
 /* ---------- render ----------
@@ -432,7 +432,7 @@ async function _imprimir(){
   if (!_tarjetasValidas().length){ _msg('<div class="msg err">Cargá al menos un lote con un producto para imprimir.</div>'); return; }
   _msg('<div class="msg">Leyendo los barriles del Mapa…</div>');
   await _cargarBarriles(_b.tarjetas.map(t => t.lote));
-  _msg(_mapaFallo ? '<div class="msg err">El Mapa de Barriles no respondió: el papel sale con los envases del lote, sin número de barril.</div>' : '');
+  _msg(_mapaFallo ? '<div class="msg err">El Inventario de barricas no respondió: el papel sale con los envases del lote, sin número de barril.</div>' : '');
   if (!filasPapelAgregados(_b.tarjetas, _vasijasDe).length){ _msg('<div class="msg err">Cargá al menos un lote con un producto para imprimir.</div>'); return; }
   /* Se congela ANTES de imprimir: lo que se guarda (y se anota al ejecutar)
    * son las mismas vasijas que pintaron el papel, aunque el Mapa o las

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<title>Mapa de Barriles — CIW</title>
+<title>Inventario · Barricas — CIW</title>
 <script>/* Base de la API del modulo: al convivir los tres en un mismo sitio,
    cada uno tiene su propio prefijo. Unico cambio de la migracion. */
 const API='/barriles/api';</script>
@@ -270,6 +270,10 @@ const API='/barriles/api';</script>
   #escFeedback.ok { background: #e6f4e6; border: 1px solid var(--sem-ok); }
   #escFeedback.err { background: #ffebee; border: 1px solid var(--sem-error); }
   #escFeedback.aviso { background: #fff3e0; border: 1px solid var(--sem-warn); }
+  #cintaFeedback { padding: 14px; border-radius: 8px; margin-top: 12px; font-size: .95rem; background: var(--panel); }
+  #cintaFeedback.ok { border: 1px solid var(--sem-ok); }
+  #cintaFeedback.err { border: 1px solid var(--sem-error); }
+  #cintaFeedback.aviso { border: 1px solid var(--sem-warn); }
   #escResumen { display: none; background: #e6f4e6; border: 2px solid var(--sem-ok); border-radius: 12px; padding: 18px; margin-bottom: 16px; text-align: center; }
   .esc-res-num { font-size: 1.8rem; font-weight: 800; color: var(--sem-ok); }
   .esc-res-detalle { font-size: .95rem; color: #2b2b2b; margin-top: 6px; }
@@ -1146,6 +1150,19 @@ document.body.classList.add((window.CIW && window.CIW.rol) === 'admin' ? 'rol-pr
       </div>
     </div>
 
+    <details class="tarjeta" id="cintaCaja">
+      <summary><h2 style="display:inline">🔴 Escanear para cinta roja</h2></summary>
+      <p class="nota" style="margin:8px 0;">Cada barrica que escanees queda marcada al instante con cinta roja, motivo <b>Degustación</b>. Se guarda sola (no hace falta "Guardar orden").</p>
+      <input type="text" id="cintaInput" placeholder="Escaneá el código de la barrica…" autocomplete="off">
+      <div class="fila-flex" style="margin-top:10px;">
+        <button class="btn" id="cintaBtnCamara" type="button">📱 Escanear con cámara</button>
+        <button class="btn sec" id="cintaBtnLimpiar" type="button">Empezar de nuevo</button>
+        <span class="esc-contador" id="cintaContador">🔴 0</span>
+      </div>
+      <div id="cintaFeedback" style="display:none;"></div>
+      <div class="nota" id="cintaLista" style="margin-top:8px;"></div>
+    </details>
+
     <div class="tarjeta" id="escZona" style="display:none;">
       <div class="fila-flex" style="justify-content:space-between; margin-bottom:6px;">
         <h2 id="escTituloOp" style="margin:0;">—</h2>
@@ -1634,7 +1651,7 @@ function guardar() {
   if (modoServidor) programarPush();
 }
 
-const MSG_SOLO_LECTURA = 'Tu usuario es de solo lectura en el Mapa de Barriles: podés consultar, pero los cambios no se guardan.\n\nSi necesitás cargar, pedile a un administrador permiso de edición.';
+const MSG_SOLO_LECTURA = 'Tu usuario es de solo lectura en el Inventario de barricas: podés consultar, pero los cambios no se guardan.\n\nSi necesitás cargar, pedile a un administrador permiso de edición.';
 
 // Un cambio que este usuario no puede guardar no se encola: quedaría
 // "pendiente" para siempre y la pantalla mostraría algo que el servidor no
@@ -1651,6 +1668,7 @@ async function descartarPorSoloLectura() {
 
 function aplicarSoloLectura() {
   document.body.classList.toggle('solo-lectura', soloLectura);
+  const cc = document.getElementById('cintaCaja'); if (cc) cc.hidden = !!soloLectura;
   refrescarInsignia();
 }
 
@@ -1664,7 +1682,7 @@ async function pasarASoloLectura() {
   soloLectura = true;
   aplicarSoloLectura();
   avisoLecturaAbierto = true;   // mientras esta noticia está abierta, descartarPorSoloLectura no apila otra encima
-  dlgInformar({ titulo: 'Quedaste en solo lectura', texto: 'El servidor no acepta cambios de tu usuario: quedó de solo lectura en el Mapa de Barriles.' +
+  dlgInformar({ titulo: 'Quedaste en solo lectura', texto: 'El servidor no acepta cambios de tu usuario: quedó de solo lectura en el Inventario de barricas.' +
     (habiaPendiente ? '\n\nLo que cargaste desde la última sincronización NO se guardó. Pedile a un administrador permiso de edición.' : '') })
     .finally(() => { avisoLecturaAbierto = false; });
   await bajarYAdoptar();
@@ -1967,7 +1985,7 @@ const TEXTOS_VELO = {
     pend: '⚠ Tu último cambio todavía <b>no llegó</b> al servidor. <b>No cierres ni recargues esta página</b>: se sube solo apenas vuelvas a iniciar sesión.',
   },
   acceso: {
-    titulo: '⛔ Sin acceso al Mapa de Barriles',
+    titulo: '⛔ Sin acceso al Inventario de barricas',
     texto: 'El servidor dice que tu usuario no tiene acceso a este módulo. Pedíselo a un administrador; la app vuelve a probar cada 3 segundos.',
     pend: '⚠ Tu último cambio <b>no llegó</b> al servidor y no va a entrar hasta que te den acceso.',
   },
@@ -4729,23 +4747,34 @@ function abrirFicha(num, box, col, fila, lado) {
     guardar(); cerrarModal(); dibujarMapas(); Vista3D.redibujar();
   };
 }
-// Solo quien puede editar filas del inventario (el programador, y no en solo
-// lectura): el operario consulta, no corrige (mismo criterio que editarCelda).
-function puedeCintaRoja() { return rol === 'programador' && !soloLectura; }
+// Editores y admins (no en solo lectura): la cinta roja ya no pasa por el guardado
+// del documento entero sino por POST /barriles/api/cinta-roja, que toca UNA fila.
+function puedeCintaRoja() { return (rol === 'programador' || rol === 'operario') && !soloLectura; }
 
-// Marca o quita la cinta roja de un barril. Pasa por el mismo camino de guardado
-// que la marca (se muta la fila y guardar(): cola, 409 y fusión campo por campo
-// de fusionarFilaInv). `despues` redibuja la ficha.
+// Pide al servidor marcar (motivo) o quitar (motivo null) la cinta roja de una
+// barrica. Devuelve {ok} o {error}. Después sondear() trae el documento nuevo.
+async function pedirCintaRoja(num, motivo) {
+  let r;
+  try {
+    r = await pedirJson(API + '/cinta-roja', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(motivo == null ? { num: String(num), quitar: true } : { num: String(num), motivo }) });
+  } catch (e) { return { error: 'No hay conexión: no se pudo guardar la cinta roja.' }; }
+  if (r.status === 403) return { error: 'Tu usuario no puede marcar cinta roja.' };
+  if (r.status === 404) return { error: 'La barrica ' + num + ' no figura en el inventario.' };
+  if (r.status !== 200) return { error: 'No se pudo guardar la cinta roja (' + r.status + '). Probá de nuevo.' };
+  return { ok: true, datos: r.datos };
+}
+
+// Marca o quita la cinta roja de un barril desde la ficha. `despues` redibuja la ficha.
 async function alternarCintaRoja(num, despues) {
   if (!puedeCintaRoja()) return;
   const r = indiceInv.get(String(num));
   if (!r) return;
+  let res;
   if (tieneCintaRoja(r)) {
     const ok = await dlgConfirmar({ titulo: 'Quitar cinta roja', texto: `Se le saca la cinta roja al barril ${num}.`, si: 'Quitar cinta roja' });
     if (!ok) return;
-    const viva = indiceInv.get(String(num));   // mientras preguntaba pudo llegar una copia nueva
-    if (!viva) return;
-    aplicarCintaRoja(viva, null);
+    res = await pedirCintaRoja(num, null);
   } else {
     const motivo = await dlgPedir({ titulo: 'Motivo de la cinta roja', texto: `Barril ${num}`, si: 'Siguiente',
       campo: { tipo: 'select', opciones: MOTIVOS_CINTA } });
@@ -4753,15 +4782,63 @@ async function alternarCintaRoja(num, despues) {
     const detalle = await dlgPedir({ titulo: motivo === 'Otro' ? 'Contá el motivo' : 'Detalle (opcional)', texto: `Barril ${num}: ${motivo}`,
       si: 'Marcar cinta roja', campo: { tipo: 'text', requerido: motivo === 'Otro', placeholder: 'ej: probar en marzo' } });
     if (detalle == null) return;
-    const viva = indiceInv.get(String(num));
-    if (!viva) return;
-    const res = aplicarCintaRoja(viva, { motivo: motivoCinta(motivo, detalle), fecha: hoyISO(),
-      autor: (window.CIW && (window.CIW.nombre || window.CIW.email)) || '' });
-    if (res.error) { dlgAvisar(res.error, { tipo: 'mal' }); return; }
+    res = await pedirCintaRoja(num, motivoCinta(motivo, detalle));
   }
-  guardar();
+  if (res.error) { dlgAvisar(res.error, { tipo: 'mal' }); return; }
+  await sondear();
   dibujarResumenInv();
   if (despues) despues();
+}
+
+// --- modo "Escanear para cinta roja": varias barricas seguidas, motivo Degustación ---
+let cintaModo = false, cintaMarcadas = [];
+function cintaFeedback(clase, html) {
+  const fb = $('cintaFeedback');
+  fb.style.display = 'block'; fb.className = clase; fb.innerHTML = html;
+  // Con la cámara abierta, el mismo texto va al pie de la cámara (con sus colores).
+  if (cintaModo) escFeedbackMostrar(clase === 'mal' ? 'err' : clase, html, true);
+}
+async function cintaEscaneada(bruto) {
+  const num = normalizarCodigo(bruto);
+  if (!num) return;
+  if (!indiceInv.get(num)) {
+    beep(true);
+    cintaFeedback('aviso', `⚠ <span class="n-barril">${escapeHtml(num)}</span> no figura en el inventario.`);
+    return;
+  }
+  if (tieneCintaRoja(indiceInv.get(num)) || cintaMarcadas.includes(num)) {
+    beep(true);
+    cintaFeedback('aviso', `⚠ <span class="n-barril">${escapeHtml(num)}</span> ya tenía cinta roja.`);
+    return;
+  }
+  const res = await pedirCintaRoja(num, 'Degustación');
+  if (res.error) { beep(true); cintaFeedback('err', escapeHtml(res.error)); return; }
+  beep(false);
+  cintaMarcadas.push(num);
+  $('cintaContador').textContent = '🔴 ' + cintaMarcadas.length;
+  $('cintaLista').textContent = cintaMarcadas.slice(-12).reverse().join(' · ');
+  cintaFeedback('ok', `🔴 <span class="n-barril">${escapeHtml(num)}</span> marcado con cinta roja (Degustación). Total: <b>${cintaMarcadas.length}</b>`);
+  if ($('overlayCamaraEsc').classList.contains('abierto')) escFlashMarco();
+  sondear();
+}
+async function cintaAbrirCamara() {
+  cintaModo = true;
+  await escAbrirCamara();
+  if (!$('overlayCamaraEsc').classList.contains('abierto')) cintaModo = false;
+}
+function iniciarCintaEscaner() {
+  if (!$('cintaInput')) return;
+  $('cintaInput').addEventListener('keydown', e => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    const v = $('cintaInput').value; $('cintaInput').value = '';
+    cintaEscaneada(v);
+  });
+  $('cintaBtnCamara').addEventListener('click', cintaAbrirCamara);
+  $('cintaBtnLimpiar').addEventListener('click', () => {
+    cintaMarcadas = []; $('cintaContador').textContent = '🔴 0'; $('cintaLista').textContent = '';
+    $('cintaFeedback').style.display = 'none';
+  });
 }
 
 function abrirFichaTanque(num, paletId, col) {
@@ -5627,6 +5704,7 @@ function escFeedbackMostrar(clase, html, enCamara) {
 }
 
 function escAgregar(bruto, enCamara) {
+  if (cintaModo) { cintaEscaneada(bruto); return; }
   if (!escSesion.tipo) { dlgAvisar('Primero elegí el tipo de operación (Vaciado, Llenado o Llenado y Vaciado).', { tipo: 'mal' }); return; }
   const num = normalizarCodigo(bruto);
   if (escSesion.codigos.includes(num)) {
@@ -6460,7 +6538,7 @@ function escRestaurarBorrador() {
 
 // --- cámara del escáner ---
 async function escAbrirCamara() {
-  if (!escSesion.tipo) { dlgAvisar('Primero elegí el tipo de operación.', { tipo: 'mal' }); return; }
+  if (!escSesion.tipo && !cintaModo) { dlgAvisar('Primero elegí el tipo de operación.', { tipo: 'mal' }); return; }
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
     dlgInformar({ titulo: 'Sin cámara', texto: msgSinCamara() });
     return;
@@ -6515,10 +6593,12 @@ function escFlashMarco() {
 function escRenderListaCam() {
   const c = $('escListaCam');
   if (!c) return;
+  if (cintaModo) { c.innerHTML = cintaMarcadas.slice(-8).reverse().map(x => `<span>${escapeHtml(x)}</span>`).join(''); return; }
   c.innerHTML = escSesion.codigos.slice(-8).reverse().map(x => `<span>${escapeHtml(x)}</span>`).join('');
 }
 
 function escCerrarCamara() {
+  cintaModo = false;
   escTipearCerrar();
   pedidoCerrarForm();
   $('overlayCamaraEsc').classList.remove('abierto');
@@ -6627,6 +6707,7 @@ $('escOT').addEventListener('input', escGuardarBorrador);
 $('escFecha').addEventListener('change', escGuardarBorrador);
 document.querySelectorAll('.esc-tipo').forEach(b => b.addEventListener('click', () => escElegirTipo(b.dataset.tipo)));
 $('escBtnCamara').addEventListener('click', escAbrirCamara);
+iniciarCintaEscaner();
 $('escBtnDeshacer').addEventListener('click', escDeshacer);
 $('escBtnGuardar').addEventListener('click', escGuardar);
 $('escBtnCancelar').addEventListener('click', escCancelar);

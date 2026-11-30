@@ -344,6 +344,18 @@ if (new URLSearchParams(location.search).get('orden')){
   .segm button:hover{color:var(--txt);background:var(--panel2)}
   .segm button[aria-pressed="true"]{background:var(--txt);color:var(--bg)}
   td input.cell.bad2{color:var(--nook);font-weight:600}
+  /* Formato condicional (formato-condicional.js): el estado no es solo color, hay borde distinto y title. */
+  td input.cell.fc-rojo{background:var(--nook-tinte);box-shadow:inset 3px 0 0 var(--nook)}
+  td input.cell.fc-ambar{background:var(--warn-tinte);box-shadow:inset 0 -2px 0 var(--warn)}
+  td input.cell.fc-ok{background:var(--ok-tinte);box-shadow:inset 0 0 0 1px rgba(86,104,74,.35)}
+  .legend-inline .sw.fc-rojo{background:var(--nook-tinte);border-left:3px solid var(--nook)}
+  .legend-inline .sw.fc-ambar{background:var(--warn-tinte);border-bottom:2px solid var(--warn)}
+  .legend-inline .sw.fc-ok{background:var(--ok-tinte);border:1px solid rgba(86,104,74,.5)}
+  .cert-pos{color:var(--warn);font-weight:600}
+  .cert-ok{color:var(--ok);font-weight:600}
+  .so2-estado{font-size:12px;color:var(--muted)}
+  .cam-prensas{width:100%;max-width:360px;background:#000;border-radius:2px}
+  #cintaRes{margin-top:10px;font-size:13px;min-height:1.4em}
   .legend-inline{font-size:12px;color:var(--muted);margin:-2px 0 10px;display:flex;gap:16px;flex-wrap:wrap}
   .legend-inline .sw{display:inline-block;width:12px;height:12px;border-radius:1px;vertical-align:-2px;margin-right:4px}
   .legend-inline .sw.sep{background:var(--panel2);border:1px solid var(--line)}
@@ -489,6 +501,7 @@ if (new URLSearchParams(location.search).get('orden')){
         <div class="mas-grupo">Registro</div>
         <button data-v="agregados">Agregados</button>
         <div class="mas-grupo">Herramientas</div>
+        <button data-v="so2">Correcciones SO₂</button>
         <button data-v="cargar">Cargar análisis</button>
         <button data-v="config" hidden style="display:none!important">Configuración</button>
         <button type="button" id="btnHistorial" title="Quién guardó qué y cuándo">Historial</button>
@@ -591,8 +604,14 @@ if (new URLSearchParams(location.search).get('orden')){
       <button class="btn" id="btnLimpiarFltLotes">Limpiar filtros</button>
       <span class="tag" id="lotesCount"></span>
     </div>
-    <div class="legend-inline"><span class="sw crit"></span> Lote NO OK (criterio fuera de rango) &nbsp;·&nbsp; <span class="sw venc"></span> Vencido (&gt;<span data-regla="vencido_dias"></span> días sin análisis) &nbsp;·&nbsp; <span class="sw vacio"></span> Vaciado (0 L)</div>
+    <div class="legend-inline"><span class="sw fc-rojo"></span> Celda Lote fuera de regla &nbsp;·&nbsp; <span class="sw fc-ambar"></span> Atención / por vencer &nbsp;·&nbsp; <span class="sw fc-ok"></span> OK &nbsp;·&nbsp; <span class="sw crit"></span> Lote NO OK (criterio fuera de rango) &nbsp;·&nbsp; <span class="sw venc"></span> Vencido (&gt;<span data-regla="vencido_dias"></span> días sin análisis) &nbsp;·&nbsp; <span class="sw vacio"></span> Vaciado (0 L)</div>
     <div class="scroll tall"><table id="tLotes"></table></div>
+    <div id="movLotesWrap" hidden>
+      <h2 class="doc-titulo">Movimientos desde Lotes</h2>
+      <p style="color:var(--muted);font-size:13px;margin:0 0 8px">Órdenes de trasiego de Lotes que mueven vino de o hacia estos lotes de prensa. Solo lectura. <b>Confirmado</b>: coincide el número de lote. <b>Posible</b>: el cruce no es inequívoco, verificalo en la OT.</p>
+      <div class="tbar"><button class="btn" id="btnMovLotes">Ver movimientos desde Lotes</button><span class="tag" id="movLotesCnt"></span></div>
+      <div class="scroll"><table id="tMovLotes"></table></div>
+    </div>
   </section>
 
   <!-- ANÁLISIS -->
@@ -609,7 +628,7 @@ if (new URLSearchParams(location.search).get('orden')){
       <button class="btn" id="btnLimpiarFltAna">Limpiar filtros</button>
       <span class="tag" id="anaCount"></span>
     </div>
-    <div class="legend-inline"><span class="sw sep"></span> Separador (Mes 1, sin análisis) &nbsp;·&nbsp; <span class="sw bad2"></span> Valor fuera de criterio &nbsp;·&nbsp; <span class="sw vacio"></span> Lote vaciado (0 L)</div>
+    <div class="legend-inline"><span class="sw sep"></span> Separador (Mes 1, sin análisis) &nbsp;·&nbsp; <span class="sw fc-rojo"></span> Fuera de regla &nbsp;·&nbsp; <span class="sw fc-ambar"></span> Atención (AV &gt; <span data-regla="av_atencion"></span>) &nbsp;·&nbsp; <span class="sw fc-ok"></span> OK &nbsp;·&nbsp; <span class="sw bad2"></span> Valor fuera de criterio &nbsp;·&nbsp; <span class="sw vacio"></span> Lote vaciado (0 L)</div>
     <div class="scroll tall"><table id="tAna"></table></div>
   </section>
 
@@ -706,6 +725,7 @@ if (new URLSearchParams(location.search).get('orden')){
       <label>Mes <select id="selMesDeg"></select></label>
       <label>Fecha <input class="txt" type="date" id="degFecha" style="width:150px"></label>
       <button class="btn" id="btnLimpiarFltDeg">Limpiar filtros</button>
+      <button class="btn" id="btnCintaRoja" hidden title="Escanear el código de una barrica para marcarla con cinta roja en el inventario de Barriles">Escanear barrica para cinta roja</button>
       <span class="tag" id="cntDeg"></span>
     </div>
     <div class="legend-inline"><span class="sw crit"></span> NO OK en la degustación &nbsp;·&nbsp; <span class="sw vacio"></span> Lote vaciado (0 L)</div>
@@ -892,6 +912,23 @@ if (new URLSearchParams(location.search).get('orden')){
   </section>
 
   <!-- CONFIGURACIÓN -->
+  <section class="view" id="v-so2">
+    <div class="pg-head">
+      <h1>Correcciones SO₂</h1>
+      <p>Dosis propuesta por lote de prensa según su último análisis: objetivo de SO₂ libre molecular, con techo.</p>
+      <div class="pg-acc"><button class="btn primary" id="btnSo2Orden">Armar OT con los elegidos →</button></div>
+    </div>
+    <details class="info"><summary>Cómo funciona</summary>
+      <p>Es el mismo cálculo que la pestaña Correcciones de Lotes: <b>objetivo</b> = SO₂ libre que da el SO₂ molecular objetivo al pH del último análisis (con piso), <b>nunca por encima del techo</b> (40 ppm, o menos si se baja en Configuración). <b>Dosis</b> = (objetivo − SO₂ libre) × litros × 1,5 / 55 mL de Solución 1.030 (o MBK en gramos). Usa el último SO₂ libre y el último pH medidos del lote y sus litros. Sin SO₂, pH o litros no se propone nada. La OT sale por la hoja de <b>Acción rápida</b>.</p>
+    </details>
+    <div class="tbar">
+      <input class="txt buscar" id="buscaSo2" placeholder="Buscar lote, variedad…">
+      <label><input type="checkbox" id="so2SoloCorregir" checked> Solo los que hay que corregir</label>
+      <span class="tag" id="so2Cnt"></span>
+    </div>
+    <div class="scroll tall"><table id="tSo2"></table></div>
+  </section>
+
   <section class="view" id="v-config">
     <div class="pg-head">
       <h1>Configuración</h1>
@@ -904,6 +941,8 @@ if (new URLSearchParams(location.search).get('orden')){
     </details>
     <div id="cfgAvisos"></div>
     <div id="cfgCriterios"></div>
+    <h2 class="cfg-grupo">Corrección de SO₂</h2>
+    <div class="cfg-grid" id="cfgSo2"></div>
   </section>
 </main>
 

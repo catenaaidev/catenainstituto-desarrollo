@@ -46,3 +46,16 @@ describe('armarInyeccion', () => {
     expect(h).not.toContain('/shared/exportar.js');
   });
 });
+
+describe('armarInyeccion: recorridos guiados', () => {
+  it('carga demos.js antes que demo.js, con defer, al final', () => {
+    for (const modulo of ['prensas', 'lotes', 'barriles', 'ordenes']) {
+      const h = armarInyeccion({ ...ctx, modulo }, 'Ana', modulo);
+      const iDemos = h.indexOf('<script defer src="/shared/demos.js"></script>');
+      const iDemo = h.indexOf('<script defer src="/shared/demo.js"></script>');
+      expect(iDemos, modulo).toBeGreaterThan(h.indexOf('/shared/barra.js'));
+      expect(iDemo, modulo).toBeGreaterThan(iDemos);
+      expect(h.endsWith('</head>')).toBe(true);
+    }
+  });
+});

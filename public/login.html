@@ -218,7 +218,9 @@ const Mapa = (() => {
 /* ---------- El ingreso ---------- */
 (async () => {
   // Quien todavía tiene la contraseña inicial va directo a cambiarla.
-  const destino = j => j && j.debe_cambiar ? '/cambiar-clave.html' : '/';
+  // ?volver=/ruta: después de entrar vuelve ahí (solo rutas propias; ej. el QR de una vasija).
+  const volver = (() => { const v = new URLSearchParams(location.search).get('volver') || ''; return /^\/(?![\/\\])/.test(v) ? v : '/'; })();
+  const destino = j => j && j.debe_cambiar ? '/cambiar-clave.html' : volver;
   try { const r = await fetch('/api/auth/me', { cache: 'no-store' }); if (r.ok) { location.replace(destino(await r.json())); return; } } catch (e) {}
   const form = document.getElementById('form'), btn = document.getElementById('submit'), txt = document.getElementById('submit-texto'), err = document.getElementById('error');
   form.addEventListener('submit', async e => {

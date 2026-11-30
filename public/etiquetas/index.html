@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Etiquetas térmicas</title>
+<style>
+:root{--bg:#f6f4f1;--tx:#222;--card:#fff;--bd:#d8d2ca;--ac:#7a1f2b;--mut:#6b655e;--ok:#1d6b3a;--er:#b3261e}
+@media (prefers-color-scheme:dark){:root{--bg:#1c1a19;--tx:#eee;--card:#262322;--bd:#443f3b;--ac:#d98591;--mut:#a39c94;--ok:#6cc48a;--er:#ff8a80}}
+*{box-sizing:border-box}body{margin:0;font:14px system-ui,sans-serif;background:var(--bg);color:var(--tx)}
+header{display:flex;gap:12px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--bd);background:var(--card)}
+header h1{font-size:16px;margin:0;flex:1}a{color:var(--ac)}
+main{display:grid;grid-template-columns:220px 1fr 280px;gap:12px;padding:12px;align-items:start}
+@media(max-width:900px){main{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:8px;padding:10px}
+.card h2{font-size:13px;margin:0 0 8px;color:var(--mut);text-transform:uppercase;letter-spacing:.04em}
+button,select,input,textarea{font:inherit;color:inherit;background:var(--card);border:1px solid var(--bd);border-radius:6px;padding:5px 8px}
+button{cursor:pointer}button.p{background:var(--ac);color:#fff;border-color:var(--ac)}button:disabled{opacity:.5;cursor:default}
+label{display:block;margin:6px 0 2px;color:var(--mut);font-size:12px}input,select,textarea{width:100%}
+.fila{display:flex;gap:6px;flex-wrap:wrap}.fila>*{flex:1;min-width:0}
+ul{list-style:none;margin:0;padding:0}li.pl{padding:6px;border-radius:6px;cursor:pointer}li.pl.sel{background:var(--bd)}
+#lienzo{overflow:auto;padding:12px;background:repeating-conic-gradient(#0000 0 25%,#8881 0 50%) 0 0/16px 16px}
+svg{background:#fff;box-shadow:0 1px 6px #0004;touch-action:none;display:block}
+svg .sel{outline:none;stroke:#c00;stroke-dasharray:2 1}
+#msg{min-height:20px;padding:6px 16px;font-weight:600}#msg.ok{color:var(--ok)}#msg.er{color:var(--er)}
+.chips button{padding:2px 6px;font-size:12px;margin:2px 2px 0 0}
+table{width:100%;border-collapse:collapse;font-size:12px}td,th{padding:3px;border-bottom:1px solid var(--bd);text-align:left}
+.dlg{position:fixed;inset:0;background:#0007;display:none;align-items:center;justify-content:center;padding:16px}.dlg.on{display:flex}
+.dlg .card{width:min(460px,100%);max-height:90vh;overflow:auto}
+</style>
+</head>
+<body>
+<header><h1>Etiquetas térmicas (Datamax E-Class Mark · DPL)</h1><span id="quien"></span><a href="/">Portal</a></header>
+<div id="msg" role="status"></div>
+<main>
+  <section class="card"><h2>Plantillas</h2>
+    <ul id="lista"></ul>
+    <button id="nueva" style="margin-top:8px;width:100%">Nueva plantilla</button>
+    <h2 style="margin-top:16px">Impresora</h2>
+    <div id="impr"></div>
+    <button id="cfgImpr" style="width:100%;margin-top:6px">Configurar…</button>
+    <h2 style="margin-top:16px">Trabajos</h2>
+    <div id="trabajos"></div>
+  </section>
+
+  <section class="card">
+    <div class="fila" style="align-items:end">
+      <div><label>Nombre</label><input id="nombre" maxlength="80"></div>
+      <div><label>Ancho (mm)</label><input id="ancho" type="number" min="10" max="300" step="1"></div>
+      <div><label>Alto (mm)</label><input id="alto" type="number" min="10" max="300" step="1"></div>
+      <div><label>Zoom</label><select id="zoom"><option value="3">3x</option><option value="4" selected>4x</option><option value="6">6x</option></select></div>
+    </div>
+    <div class="fila" style="margin:8px 0">
+      <button data-add="texto">+ Texto</button><button data-add="code128">+ Code128</button><button data-add="qr">+ QR</button>
+      <button data-add="linea">+ Línea</button><button data-add="caja">+ Caja</button>
+    </div>
+    <div id="lienzo"><svg id="svg"></svg></div>
+    <div class="fila" style="margin-top:8px">
+      <button id="guardar" class="p">Guardar plantilla</button><button id="imprimir">Imprimir…</button><button id="borrar">Eliminar plantilla</button>
+    </div>
+    <p style="color:var(--mut);font-size:12px">La vista previa es aproximada (tamaños de fuente, QR y barras). Verificá siempre con una etiqueta de prueba.</p>
+  </section>
+
+  <section class="card"><h2>Elemento</h2><div id="props"><em>Elegí un elemento.</em></div></section>
+</main>
+
+<div class="dlg" id="dlgImp"><div class="card">
+  <h2>Imprimir</h2><div id="campos"></div>
+  <label>Copias</label><input id="copias" type="number" min="1" max="500" value="1">
+  <label>Impresora</label><select id="selImpr"></select>
+  <div class="fila" style="margin-top:10px">
+    <button id="okImp" class="p">Enviar a la cola</button><button id="dplDescarga">Descargar .dpl</button><button id="cierraImp">Cerrar</button>
+  </div>
+</div></div>
+<div class="dlg" id="dlgCfg"><div class="card">
+  <h2>Impresora de etiquetas</h2>
+  <label>Nombre</label><input id="cNombre"><label>IP o host</label><input id="cIp" placeholder="192.168.1.50">
+  <div class="fila"><div><label>Puerto</label><input id="cPuerto" type="number" value="9100"></div><div><label>dpi</label><select id="cDpi"><option>203</option><option>300</option><option>400</option><option>600</option></select></div></div>
+  <div class="fila" style="margin-top:10px"><button id="okCfg" class="p">Guardar</button><button id="cierraCfg">Cerrar</button></div>
+</div></div>
+
+<script src="/barriles/qrcode-generator.min.js"></script>
+<script>
+'use strict';
+const API = '/api/etiquetas';
+const CAMPOS = ['lote', 'variedad', 'vasija', 'fecha', 'litros', 'barrica'];
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// [SUPUESTO] alto aproximado (puntos a 203 dpi) de cada fuente de mapa de bits, solo para la vista previa.
+const ALTO_FUENTE = { 1: 8, 2: 12, 3: 14, 4: 16, 5: 20, 6: 24, 7: 28, 8: 32, 9: 0 };
+let yo = { escribe: false, admin: false }, lista = [], impresoras = [];
+let actual = null; // { id, version, nombre, plantilla } ; id null = sin guardar
+let sel = -1, sucio = false;
+
+function msg(t, tipo) { const m = $('msg'); m.textContent = t || ''; m.className = tipo || ''; }
+async function api(ruta, op = {}) {
+  const r = await fetch(API + ruta, { ...op, headers: { 'Content-Type': 'application/json' }, body: op.body ? JSON.stringify(op.body) : undefined });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { const e = new Error((j.detalles && j.detalles.join(' ')) || j.error || ('Error ' + r.status)); e.status = r.status; e.datos = j; throw e; }
+  return j;
+}
+const vacia = () => ({ id: null, version: 0, nombre: '', plantilla: { ancho: 100, alto: 50, elementos: [] } });
+
+function nuevoElemento(tipo) {
+  const b = { tipo, x: 5, y: 5, rot: 0 };
+  if (tipo === 'texto') return { ...b, texto: '{{lote}}', fuente: 2, escala: 2, pt: 10 };
+  if (tipo === 'code128') return { ...b, texto: '{{lote}}', alto: 12, modulo: 2, legible: true };
+  if (tipo === 'qr') return { ...b, texto: '{{lote}}', modulo: 4, ecc: 'M' };
+  if (tipo === 'linea') return { ...b, ancho: 40, alto: 0.4 };
+  return { ...b, ancho: 40, alto: 20, grosor: 0.4 };
+}
+function demo(t) { // datos de ejemplo para la vista previa
+  const d = { lote: 'L-2026-001', variedad: 'Malbec', vasija: 'T-12', fecha: new Date().toISOString().slice(0, 10), litros: '5000', barrica: 'B-0345' };
+  return String(t || '').replace(/\{\{\s*(\w+)\s*\}\}/g, (_m, k) => d[k.toLowerCase()] ?? '');
+}
+function tamano(e) { // mm aproximados del elemento, sin rotar
+  if (e.tipo === 'texto') { const h = e.fuente === 9 ? e.pt * 0.3528 * 1.2 : (ALTO_FUENTE[e.fuente] || 12) * e.escala / 8; return { w: Math.max(3, demo(e.texto).length * h * 0.6), h }; }
+  if (e.tipo === 'code128') return { w: Math.max(10, (demo(e.texto).length * 11 + 35) * e.modulo / 8), h: e.alto + (e.legible ? 4 : 0) };
+  if (e.tipo === 'qr') { const q = qr(demo(e.texto), e.ecc); const n = q ? q.getModuleCount() : 25; return { w: n * e.modulo / 8, h: n * e.modulo / 8 }; }
+  return { w: e.ancho, h: e.alto };
+}
+function qr(txt, ecc) { try { const q = qrcode(0, ecc || 'M'); q.addData(txt || ' '); q.make(); return q; } catch { return null; } }
+function rotar(e, w, h) { const r = e.rot || 0; return r === 90 || r === 270 ? { w: h, h: w } : { w, h }; }
+
+function dibujar() {
+  const p = actual.plantilla, z = Number($('zoom').value), svg = $('svg');
+  svg.setAttribute('width', p.ancho * z); svg.setAttribute('height', p.alto * z);
+  svg.setAttribute('viewBox', `0 0 ${p.ancho} ${p.alto}`);
+  let h = '';
+  p.elementos.forEach((e, i) => {
+    const t = tamano(e), r = e.rot || 0, cls = i === sel ? ' class="sel"' : '';
+    let cuerpo = '';
+    if (e.tipo === 'texto') cuerpo = `<text x="0" y="${t.h * 0.85}" font-size="${t.h}" font-family="monospace" fill="#000">${esc(demo(e.texto))}</text>`;
+    else if (e.tipo === 'code128') {
+      let b = ''; const n = Math.floor(t.w * 2); for (let k = 0; k < n; k++) if ((k * 7 + (k >> 2)) % 3) b += `<rect x="${k * t.w / n}" y="0" width="${t.w / n * 0.55}" height="${e.alto}" fill="#000"/>`;
+      cuerpo = b + (e.legible ? `<text x="0" y="${e.alto + 3.4}" font-size="3" font-family="monospace">${esc(demo(e.texto))}</text>` : '');
+    } else if (e.tipo === 'qr') {
+      const q = qr(demo(e.texto), e.ecc);
+      if (q) { const n = q.getModuleCount(), s = t.w / n; for (let a = 0; a < n; a++) for (let c = 0; c < n; c++) if (q.isDark(a, c)) cuerpo += `<rect x="${c * s}" y="${a * s}" width="${s + .02}" height="${s + .02}" fill="#000"/>`; }
+      else cuerpo = `<rect width="${t.w}" height="${t.h}" fill="none" stroke="#000"/>`;
+    } else if (e.tipo === 'linea') cuerpo = `<rect width="${e.ancho}" height="${e.alto}" fill="#000"/>`;
+    else cuerpo = `<rect x="${e.grosor / 2}" y="${e.grosor / 2}" width="${e.ancho - e.grosor}" height="${e.alto - e.grosor}" fill="none" stroke="#000" stroke-width="${e.grosor}"/>`;
+    // rotación respecto del punto (x,y), como el DPL
+    h += `<g data-i="${i}" transform="translate(${e.x} ${e.y}) rotate(${r})" style="cursor:move"><g${cls}>${cuerpo}</g>` +
+         `<rect width="${t.w}" height="${t.h}" fill="#0000" ${i === sel ? 'stroke="#c00" stroke-width=".3" stroke-dasharray="1 .6"' : ''}/></g>`;
+  });
+  svg.innerHTML = h;
+}
+
+// ---- arrastre ----
+let arr = null;
+$('svg').addEventListener('pointerdown', (ev) => {
+  const g = ev.target.closest('g[data-i]'); if (!g) { sel = -1; props(); dibujar(); return; }
+  sel = Number(g.dataset.i); const e = actual.plantilla.elementos[sel];
+  arr = { px: ev.clientX, py: ev.clientY, x: e.x, y: e.y }; $('svg').setPointerCapture(ev.pointerId); props(); dibujar();
+});
+$('svg').addEventListener('pointermove', (ev) => {
+  if (!arr || !yo.escribe) return; const z = Number($('zoom').value), e = actual.plantilla.elementos[sel];
+  e.x = Math.max(0, Math.round((arr.x + (ev.clientX - arr.px) / z) * 2) / 2); e.y = Math.max(0, Math.round((arr.y + (ev.clientY - arr.py) / z) * 2) / 2);
+  sucio = true; dibujar(); actualizarXY();
+});
+$('svg').addEventListener('pointerup', () => { arr = null; });
+
+// ---- propiedades ----
+const SPEC = {
+  texto: [['texto', 'Texto', 'text'], ['fuente', 'Fuente (1-8 mapa de bits, 9 escalable)', 'number', 1, 9], ['escala', 'Escala (fuentes 1-8)', 'number', 1, 9], ['pt', 'Puntos (fuente 9)', 'number', 4, 72]],
+  code128: [['texto', 'Contenido', 'text'], ['alto', 'Alto (mm)', 'number', 3, 100], ['modulo', 'Ancho de módulo (puntos)', 'number', 1, 6], ['legible', 'Texto legible', 'check']],
+  qr: [['texto', 'Contenido', 'text'], ['modulo', 'Tamaño de módulo (puntos)', 'number', 1, 9], ['ecc', 'Corrección', 'select', ['L', 'M', 'Q', 'H']]],
+  linea: [['ancho', 'Largo (mm)', 'number', 0.1, 300], ['alto', 'Grosor (mm)', 'number', 0.1, 300]],
+  caja: [['ancho', 'Ancho (mm)', 'number', 0.5, 300], ['alto', 'Alto (mm)', 'number', 0.5, 300], ['grosor', 'Borde (mm)', 'number', 0.1, 10]],
+};
+function props() {
+  const c = $('props'); const e = actual.plantilla.elementos[sel];
+  if (!e) { c.innerHTML = '<em>Elegí un elemento.</em>'; return; }
+  const dis = yo.escribe ? '' : 'disabled';
+  let h = `<div class="fila"><div><label>X (mm)</label><input id="pX" type="number" step="0.5" ${dis}></div><div><label>Y (mm)</label><input id="pY" type="number" step="0.5" ${dis}></div></div>`;
+  h += `<label>Rotación</label><select data-k="rot" ${dis}>${[0, 90, 180, 270].map((r) => `<option ${r === (e.rot || 0) ? 'selected' : ''}>${r}</option>`).join('')}</select>`;
+  for (const [k, et, tipo, a, b] of SPEC[e.tipo]) {
+    h += `<label>${esc(et)}</label>`;
+    if (tipo === 'check') h += `<input type="checkbox" data-k="${k}" ${e[k] ? 'checked' : ''} ${dis} style="width:auto">`;
+    else if (tipo === 'select') h += `<select data-k="${k}" ${dis}>${a.map((o) => `<option ${o === e[k] ? 'selected' : ''}>${o}</option>`).join('')}</select>`;
+    else h += `<input data-k="${k}" type="${tipo}" ${tipo === 'number' ? `min="${a}" max="${b}" step="any"` : ''} value="${esc(e[k])}" ${dis}>`;
+  }
+  if (e.texto !== undefined) h += `<div class="chips">${CAMPOS.map((f) => `<button type="button" data-ins="${f}" ${dis}>{{${f}}}</button>`).join('')}</div>`;
+  h += `<button id="quitar" style="margin-top:10px;width:100%" ${dis}>Quitar elemento</button>`;
+  c.innerHTML = h; actualizarXY();
+}
+function actualizarXY() { const e = actual.plantilla.elementos[sel]; if (!e || !$('pX')) return; if (document.activeElement !== $('pX')) $('pX').value = e.x; if (document.activeElement !== $('pY')) $('pY').value = e.y; }
+$('props').addEventListener('input', (ev) => {
+  const e = actual.plantilla.elementos[sel]; if (!e || !yo.escribe) return; const t = ev.target;
+  if (t.id === 'pX' || t.id === 'pY') { e[t.id === 'pX' ? 'x' : 'y'] = Math.max(0, Number(t.value) || 0); }
+  else if (t.dataset.k) { const k = t.dataset.k; e[k] = t.type === 'checkbox' ? t.checked : t.type === 'number' || k === 'rot' ? Number(t.value) || 0 : t.value; }
+  sucio = true; dibujar();
+});
+$('props').addEventListener('click', (ev) => {
+  const e = actual.plantilla.elementos[sel]; if (!e || !yo.escribe) return;
+  if (ev.target.dataset.ins) { const inp = $('props').querySelector('[data-k="texto"]'); e.texto += `{{${ev.target.dataset.ins}}}`; inp.value = e.texto; sucio = true; dibujar(); }
+  if (ev.target.id === 'quitar') { actual.plantilla.elementos.splice(sel, 1); sel = -1; sucio = true; props(); dibujar(); }
+});
+document.querySelectorAll('[data-add]').forEach((b) => b.addEventListener('click', () => {
+  if (!yo.escribe) return msg('Tu rol es de solo lectura.', 'er');
+  actual.plantilla.elementos.push(nuevoElemento(b.dataset.add)); sel = actual.plantilla.elementos.length - 1; sucio = true; props(); dibujar();
+}));
+['ancho', 'alto'].forEach((k) => $(k).addEventListener('input', () => { actual.plantilla[k] = Math.max(10, Math.min(300, Number($(k).value) || 10)); sucio = true; dibujar(); }));
+$('nombre').addEventListener('input', () => { actual.nombre = $('nombre').value; sucio = true; });
+$('zoom').addEventListener('change', dibujar);
+
+// ---- carga / guardado ----
+function cargar(p) { actual = p; sel = -1; sucio = false; $('nombre').value = p.nombre; $('ancho').value = p.plantilla.ancho; $('alto').value = p.plantilla.alto; props(); dibujar(); pintaLista(); }
+function pintaLista() {
+  $('lista').innerHTML = lista.map((p) => `<li class="pl ${actual && actual.id === p.id ? 'sel' : ''}" data-id="${esc(p.id)}">${esc(p.nombre)}<br><small>${esc(p.ancho)}×${esc(p.alto)} mm · v${esc(p.version)}</small></li>`).join('') || '<em>Sin plantillas.</em>';
+}
+$('lista').addEventListener('click', async (ev) => {
+  const li = ev.target.closest('li[data-id]'); if (!li) return;
+  if (sucio && !confirm('Hay cambios sin guardar. ¿Descartarlos?')) return;
+  try { cargar(await api('/plantillas/' + li.dataset.id)); } catch (e) { msg(e.message, 'er'); }
+});
+$('nueva').addEventListener('click', () => { if (sucio && !confirm('Hay cambios sin guardar. ¿Descartarlos?')) return; cargar(vacia()); });
+async function refrescaLista() { lista = (await api('/plantillas')).plantillas; pintaLista(); }
+$('guardar').addEventListener('click', async () => {
+  if (!yo.escribe) return msg('Tu rol es de solo lectura.', 'er');
+  const nombre = $('nombre').value.trim(); if (!nombre) return msg('Poné un nombre.', 'er');
+  try {
+    const r = actual.id
+      ? await api('/plantillas/' + actual.id, { method: 'PUT', body: { version: actual.version, nombre, plantilla: actual.plantilla } })
+      : await api('/plantillas', { method: 'POST', body: { nombre, plantilla: actual.plantilla } });
+    cargar(r); await refrescaLista(); msg('Plantilla guardada.', 'ok');
+  } catch (e) {
+    if (e.status === 409 && e.datos.actual) { msg('Otra persona modificó esta plantilla. Se mantiene tu edición; recargá la plantilla para ver la versión nueva (v' + e.datos.actual.version + ').', 'er'); }
+    else msg(e.message, 'er');
+  }
+});
+$('borrar').addEventListener('click', async () => {
+  if (!actual.id || !yo.escribe) return; if (!confirm('¿Eliminar la plantilla "' + actual.nombre + '"? No se puede deshacer.')) return;
+  try { await api('/plantillas/' + actual.id + '?version=' + actual.version, { method: 'DELETE' }); cargar(vacia()); await refrescaLista(); msg('Plantilla eliminada.', 'ok'); } catch (e) { msg(e.message, 'er'); }
+});
+
+// ---- imprimir ----
+const datosImp = () => Object.fromEntries(CAMPOS.map((k) => [k, ($('f_' + k) || {}).value || '']).filter(([, v]) => v !== ''));
+function cuerpoImp() {
+  const b = { datos: datosImp(), copias: Number($('copias').value) || 1 };
+  if (actual.id && !sucio) b.plantilla_id = actual.id; else b.plantilla = actual.plantilla;
+  return b;
+}
+$('imprimir').addEventListener('click', () => {
+  if (!yo.escribe) return msg('Tu rol es de solo lectura.', 'er');
+  const usados = CAMPOS.filter((k) => JSON.stringify(actual.plantilla.elementos).toLowerCase().includes('{{' + k) || JSON.stringify(actual.plantilla.elementos).toLowerCase().includes('{{ ' + k));
+  $('campos').innerHTML = usados.map((k) => `<label>${esc(k)}</label><input id="f_${k}" ${k === 'fecha' ? `value="${new Date().toISOString().slice(0, 10)}"` : ''}>`).join('') || '<em>La plantilla no usa campos variables.</em>';
+  $('selImpr').innerHTML = impresoras.filter((i) => i.activa).map((i) => `<option value="${esc(i.id)}">${esc(i.nombre)} (${esc(i.ip)}:${esc(i.puerto)})</option>`).join('');
+  $('dlgImp').classList.add('on');
+});
+$('cierraImp').addEventListener('click', () => $('dlgImp').classList.remove('on'));
+$('okImp').addEventListener('click', async () => {
+  try {
+    const b = cuerpoImp(); b.impresora_id = $('selImpr').value || undefined;
+    const r = await api('/imprimir', { method: 'POST', body: b });
+    $('dlgImp').classList.remove('on');
+    // Solo "en cola": el estado real lo informa la lista de trabajos.
+    msg('Enviado a la cola (en cola, todavía no impreso). ' + (r.advertencias || []).join(' '), 'ok'); pintaTrabajos();
+  } catch (e) { msg(e.message, 'er'); }
+});
+$('dplDescarga').addEventListener('click', async () => {
+  try {
+    const r = await fetch(API + '/dpl', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpoImp()) });
+    if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error((j.detalles || [j.error || r.status]).join(' ')); }
+    const u = URL.createObjectURL(await r.blob()); const a = document.createElement('a'); a.href = u; a.download = ($('nombre').value || 'etiqueta').replace(/[^\w.-]+/g, '_') + '.dpl'; a.click(); URL.revokeObjectURL(u);
+  } catch (e) { msg(e.message, 'er'); }
+});
+
+// ---- impresora y trabajos ----
+function pintaImpr() { $('impr').innerHTML = impresoras.map((i) => `<div>${esc(i.nombre)}<br><small>${esc(i.ip)}:${esc(i.puerto)} · ${esc(i.dpi)} dpi${i.activa ? '' : ' · inactiva'}</small></div>`).join('') || '<em>Sin configurar.</em>'; $('cfgImpr').style.display = yo.admin ? '' : 'none'; }
+$('cfgImpr').addEventListener('click', () => { const i = impresoras[0] || {}; $('cNombre').value = i.nombre || ''; $('cIp').value = i.ip || ''; $('cPuerto').value = i.puerto || 9100; $('cDpi').value = i.dpi || 203; $('dlgCfg').dataset.id = i.id || ''; $('dlgCfg').classList.add('on'); });
+$('cierraCfg').addEventListener('click', () => $('dlgCfg').classList.remove('on'));
+$('okCfg').addEventListener('click', async () => {
+  try { await api('/impresoras', { method: 'PUT', body: { id: $('dlgCfg').dataset.id || undefined, nombre: $('cNombre').value, ip: $('cIp').value, puerto: Number($('cPuerto').value), dpi: Number($('cDpi').value) } }); impresoras = (await api('/impresoras')).impresoras; pintaImpr(); $('dlgCfg').classList.remove('on'); msg('Impresora guardada.', 'ok'); } catch (e) { msg(e.message, 'er'); }
+});
+const ETIQ = { en_cola: 'En cola', tomado: 'Enviando…', enviado: 'Enviado a la impresora (sin confirmar)', confirmado: 'Confirmado', error: 'Error', cancelado: 'Cancelado' };
+async function pintaTrabajos() {
+  try {
+    const t = (await api('/trabajos')).trabajos.slice(0, 8);
+    $('trabajos').innerHTML = '<table>' + t.map((x) => `<tr><td>${esc(x.plantilla_nombre)} ×${esc(x.copias)}<br><small>${esc(ETIQ[x.estado] || x.estado)}${x.error ? ' · ' + esc(x.error) : ''}</small></td><td>${yo.escribe && x.estado === 'enviado' ? `<button data-c="${esc(x.id)}">Salió OK</button>` : ''}${yo.escribe && (x.estado === 'en_cola' || x.estado === 'error') ? `<button data-x="${esc(x.id)}">Cancelar</button>` : ''}</td></tr>`).join('') + '</table>';
+  } catch { /* se reintenta */ }
+}
+$('trabajos').addEventListener('click', async (ev) => {
+  const id = ev.target.dataset.c || ev.target.dataset.x; if (!id) return;
+  try { await api(`/trabajos/${id}/${ev.target.dataset.c ? 'confirmar' : 'cancelar'}`, { method: 'POST', body: {} }); pintaTrabajos(); } catch (e) { msg(e.message, 'er'); }
+});
+
+(async function init() {
+  try {
+    yo = await api('/yo'); $('quien').textContent = yo.email + ' (' + yo.rol + ')';
+    impresoras = (await api('/impresoras')).impresoras; pintaImpr();
+    await refrescaLista(); cargar(vacia()); pintaTrabajos(); setInterval(pintaTrabajos, 10000);
+  } catch (e) { cargar(vacia()); msg(e.status === 401 ? 'Iniciá sesión en el portal para usar las etiquetas.' : e.message, 'er'); }
+})();
+window.addEventListener('beforeunload', (ev) => { if (sucio) { ev.preventDefault(); ev.returnValue = ''; } });
+</script>
+<script defer src="/shared/demos.js"></script>
+<script defer src="/shared/demo.js"></script>
+</body>
+</html>

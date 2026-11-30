@@ -64,6 +64,12 @@ const ORDENES_JS: Record<string, string> = Object.fromEntries(
   readdirSync(dirOrdenesJs).filter((f) => f.endsWith('.js')).map((f) => ['js/' + f, leer('public/ordenes/js/' + f)]),
 );
 
+// Recorridos guiados: el HTML estatico de cada pantalla, para verificar que los selectores de shared/demos.js existan.
+const DEMO_HTML: Record<string, string> = Object.fromEntries(
+  ['index.html', 'prensas/index.html', 'lotes/index.html', 'barriles/index.html', 'inventario/index.html', 'vendimia/index.html', 'insumos/index.html', 'etiquetas/index.html']
+    .map((f) => [f, leer('public/' + f)]),
+);
+
 export default defineWorkersConfig({
   test: {
     // Crea las tablas antes de cada archivo de test, y al terminar cada uno
@@ -85,7 +91,7 @@ export default defineWorkersConfig({
           d1Databases: ['DB'],
           bindings: { MIGRACIONES: migraciones, INDEX_HTML_BARRILES: indexHtmlBarriles, TEST_MODE: '1',
             PRENSAS_HTML, ESTILO_CSS, ADMIN_HTML, CAMBIAR_CLAVE_HTML, LOTES_HTML, LOTES_JS, BARRILES_JS, PRENSAS_JS, PORTAL_HTML, ORDENES_HTML, ORDENES_GUIA_VISTA_JS, ORDENES_JS,
-            WRANGLER_JSONC, WRANGLER_DEV_JSONC },
+            WRANGLER_JSONC, WRANGLER_DEV_JSONC, DEMO_HTML },
         },
       },
     },

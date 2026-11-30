@@ -3,13 +3,17 @@
  * El estado (vista, filtros de los embudos y orden) vive en la URL: se puede
  * copiar y recargar. */
 'use strict';
-import { buscarTipos, nombreDeTipo, modulosEditablesDe } from './catalogo.js';
+import { buscarTipos, nombreDeTipo, modulosEditablesDe, puedeEmitirOtras } from './catalogo.js';
 import { filtrar, conEtiquetaModulo, contarPendientes, estadoDeURL, urlDeEstado, urlAbrir, urlNueva, puedeEditarEnOrdenes,
          ordenar, opcionesDe, lista, unirLista, hayFiltros, FILTROS, ESTADO_LIMPIO } from './lista.js';
 import { alternarEmbudo, cerrarEmbudo, reanclarEmbudo } from './embudo.js';
 import { montarGuia } from './guia-vista.js';
 import { montarImpresa } from './guia-impresa.js';
 import { accesosOperativos } from './operaciones.js';
+import { montarOtra } from './otras-vista.js';
+import { abrirDialogoImpresion } from './imprimir-programar.js';
+import { documentoOtra, documentoResumen } from './otras-hoja.js';
+import { defDeTipo } from './otras-def.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
@@ -19,8 +23,8 @@ const MODULOS = ['prensas', 'lotes'];
 const modulosConRol = () => MODULOS.filter(m => CIW.modulos[m]);
 const operaciones = () => accesosOperativos(CIW.modulos);
 // Editables = con rol editor/admin Y con tipos en el catálogo.
-const modulosEditables = () => modulosEditablesDe(CIW.modulos);
-const NOMBRE_MOD = { prensas: 'Prensas', lotes: 'Lotes', guia: 'Guía' };
+const modulosEditables = () => { const m = modulosEditablesDe(CIW.modulos); return puedeEmitirOtras(CIW.modulos) ? [...m, 'otras'] : m; };
+const NOMBRE_MOD = { prensas: 'Prensas', lotes: 'Lotes', guia: 'Guía', otras: 'Otras órdenes' };
 const ESTADOS = { pendiente: ['Pendiente', 'aviso'], ejecutada: ['Ejecutada', 'ok'], anulada: ['Anulada', 'neutro'] };
 const MSG_ERROR = 'No se pudo cargar la lista de órdenes. Probá recargar.';
 
@@ -150,7 +154,7 @@ function pintarTipos(){
   if (_sel >= tipos.length) _sel = 0;
   const volver = aqui();
   // Una columna por módulo, en el orden de MODULOS; la que no tiene tipos no se dibuja.
-  caja.innerHTML = `<div class="ord-cols">` + MODULOS.map(m => {
+  caja.innerHTML = `<div class="ord-cols">` + [...MODULOS, 'otras'].map(m => {
     const deM = tipos.filter(t => t.modulo === m);
     if (!deM.length) return '';
     return `<section class="ord-col"><h2>${esc(NOMBRE_MOD[m])}</h2><ul>` +
@@ -253,7 +257,7 @@ function pintarTabla(){
     const [estTxt, estCls] = ESTADOS[o.estado] || [o.estado, 'neutro'];
     const prog = o.estado === 'pendiente' && String(o.fecha || '') > h;
     return `<tr class="ord-fila">` +
-      `<td><a class="ord-abrir" href="${esc(urlAbrir(o, volver))}">${esc(o.numero || '—')}</a>${puedeEditarEnOrdenes(o) ? ` <a class="ord-editar" href="${esc(urlAbrir(o, volver))}" title="Abrir la orden para editarla o eliminarla">Editar</a>` : ''}</td>` +
+      `<td><a class="ord-abrir" href="${esc(urlAbrir(o, volver))}">${esc(o.numero || '—')}</a>${puedeEditarEnOrdenes(o) ? ` <a class="ord-editar" href="${esc(urlAbrir(o, volver))}" title="Abrir la orden para editarla o eliminarla">Editar</a>` : ''}${puedeProgramar(o) ? ` <button type="button" class="ord-prog" data-prog="${esc(o.modulo + ':' + o.id)}" title="Imprimir o programar la impresión de esta orden">Imprimir…</button>` : ''}</td>` +
       `<td>${conMod ? `<span class="ci-pill neutro ord-mod">${esc(NOMBRE_MOD[o.modulo] || o.modulo)}</span>` : ''}${esc(nombreDeTipo(o.tipo))}</td>` +
       `<td>${prog ? '<span title="Programada">📅</span> ' : ''}${esc(fmtFecha(o.fecha))}${prog ? '<span class="ord-sr"> (programada)</span>' : ''}</td>` +
       `<td>${celdaLotes(o)}</td>` +
@@ -276,10 +280,31 @@ function pintarTabla(){
   reanclarEmbudo(caja);
 }
 
+/* Imprimir / programar la impresión de una fila de la lista. Las OT 'otras' salen con su
+ * hoja completa; las de Lotes y Prensas, con un resumen (su hoja se arma en su módulo). */
+const puedeProgramar = o => !!o && o.estado === 'pendiente' && o.modulo !== 'guia' &&
+  (o.modulo === 'otras' ? ['lotes', 'prensas'].some(m => ['editor', 'admin'].includes(CIW.modulos[m])) : ['editor', 'admin'].includes(CIW.modulos[o.modulo]));
+
+async function programarFila(clave){
+  const o = (_ordenes || []).find(x => x.modulo + ':' + x.id === clave);
+  if (!o) return;
+  let html;
+  if (o.modulo === 'otras'){
+    const r = await fetch('/ordenes/api/otras?id=' + encodeURIComponent(o.id));
+    const j = await r.json().catch(() => null);
+    const def = j && defDeTipo(j.tipo);
+    if (!r.ok || !def) return window.CI?.avisar?.('No se pudo leer la orden.', { tipo: 'mal' });
+    html = documentoOtra(j, def);
+  } else html = documentoResumen(o, nombreDeTipo(o.tipo));
+  await abrirDialogoImpresion({ origen: o.modulo, id: o.id, numero: o.numero, html });
+}
+
 /* Un solo listener para la tabla (se repinta entera en cada cambio). */
 document.addEventListener('click', e => {
   const caja = $('ordTabla');
   if (!caja || !caja.contains(e.target)) return;
+  const prog = e.target.closest('[data-prog]');
+  if (prog){ programarFila(prog.dataset.prog); return; }
   const emb = e.target.closest('[data-emb]');
   if (emb){
     const col = COLUMNAS.find(c => c.emb.k === emb.dataset.emb);
@@ -310,6 +335,7 @@ function pintar(){
   // Una guía ya impresa (Ver desde el Historial) se abre de solo lectura.
   if (_estado.v === 'guia' && _estado.impresa) return montarImpresa($('ordCuerpo'), { id: _estado.impresa });
   if (_estado.v === 'guia') return montarGuia($('ordCuerpo'), { volver: aqui() });
+  if (_estado.v === 'otra') return montarOtra($('ordCuerpo'), { id: _estado.otra, nt: _estado.nt, volver: '/ordenes/?v=pendientes' });
   return pintarLista();
 }
 
@@ -345,7 +371,7 @@ window.addEventListener('popstate', () => { _estado = estadoDeURL(location.searc
     window.CI?.avisar?.(MSG_ERROR, { tipo: 'mal' });
   }
   // Nueva orden y la Guía no dependen de la lista: no se repintan de nuevo.
-  if (_estado.v === 'nueva' || _estado.v === 'guia') return;
+  if (_estado.v === 'nueva' || _estado.v === 'guia' || _estado.v === 'otra') return;
   // En una lista solo cambia la tabla (los embudos toman los valores al abrirse).
   pintarTabla();
 })();

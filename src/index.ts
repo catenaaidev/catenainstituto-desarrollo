@@ -12,8 +12,10 @@ import { rutasPrensas, snapshot } from './prensas/rutas';
 import { rutasBarriles } from './barriles/rutas';
 import { rutasVendimia } from './vendimia/rutas';
 import { rutasAgente, emitirVencidas } from './vendimia/flujo';
+import { rutasEtiquetas } from './etiquetas/rutas';
 import { rutasLotes } from './lotes/rutas';
 import { rutasOrdenes, rolOrdenes } from './ordenes/rutas';
+import { emitirProgramadas } from './ordenes/imprimir';
 import {
   emailDelUsuario,
   identidad,
@@ -28,6 +30,8 @@ import {
 } from './auth';
 import { rutasAdmin } from './admin';
 import { rutaTablero } from './tablero';
+import { rutaVasija } from './vasija';
+import { rutasInsumos } from './insumos/rutas';
 import { json } from './respuestas';
 import { PLANTILLA as PLANTILLA_PRENSAS } from './prensas/reporte-plantilla';
 import { recortarAlUltimoAnio } from './prensas/anio-reporte';
@@ -129,6 +133,9 @@ export default {
     // ---- Agente local de impresión (token, sin sesión de usuario) ----
     if (ruta.startsWith('/api/impresion/agente/')) return rutasAgente(req, env, ruta.slice('/api/impresion/agente'.length));
 
+    // ---- Etiquetas térmicas (sesión + rol de barriles; /agente/* con token) ----
+    if (ruta.startsWith('/api/etiquetas/')) return rutasEtiquetas(req, env, ctx, ruta.slice('/api/etiquetas'.length));
+
     // ---- API del portal: qué módulos puede ver esta persona ----
     if (ruta === '/api/yo') {
       const email = await emailDelUsuario(req, env);
@@ -160,6 +167,12 @@ export default {
     // ---- Tablero de inicio: alertas y configuración de los módulos del usuario ----
     if (ruta === '/api/tablero') return rutaTablero(req, env);
 
+    // ---- Tablero de una vasija (QR del tanque / barrica) ----
+    if (ruta === '/api/vasija') {
+      if (!(await emailDelUsuario(req, env))) return json(401, { error: 'sin_sesion' });
+      return rutaVasija(req, env, ctx);
+    }
+
     // ---- Reporte de gerencia, en vivo ----
     // Antes era un archivo que Python reescribía en cada guardado y alguien
     // tenía que mandar por mail. Ahora es una página: nunca queda vieja.
@@ -190,6 +203,9 @@ export default {
       if (!id?.rol) return json(403, {error:"sin_permiso"});
       return env.ASSETS.fetch(req);
     }
+
+    // ---- Insumos secos (pantalla, API y estáticos; rol = el de lotes) ----
+    if (ruta === '/insumos' || ruta.startsWith('/insumos/')) return rutasInsumos(req, env, ctx, ruta, armarInyeccion);
 
     // ---- APIs de cada módulo ----
     for (const modulo of MODULOS) {
@@ -241,6 +257,8 @@ export default {
   async scheduled(_ev: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
     // Cada 5 minutos: emite las OT programadas (nutrientes a las 24 h de la siembra).
     ctx.waitUntil(emitirVencidas(env).catch((e) => console.error('agenda vendimia', e)));
+    // Impresiones programadas de Órdenes que vencen: pasan a la cola del agente.
+    ctx.waitUntil(emitirProgramadas(env).catch((e) => console.error('impresion programada', e)));
     if (_ev.cron !== '0 3 * * *') return;
     ctx.waitUntil(env.DB.prepare('DELETE FROM sesiones WHERE vence <= ?').bind(Math.floor(Date.now() / 1000)).run());
     const fila = await env.DB.prepare('SELECT json, version FROM documento WHERE modulo = ?')
@@ -379,7 +397,10 @@ export function armarInyeccion(
       : '') +
     // Capa común de estilos: navegación sin vueltas en tablet y celular.
     `<link rel="stylesheet" href="/shared/ciw.css?v=11">\n` +
-    `<script defer src="/shared/barra.js"></script>\n</head>`
+    `<script defer src="/shared/barra.js"></script>\n` +
+    // Recorridos guiados ("¿Cómo se usa?"): los pasos y el motor. No hacen nada hasta que se los pide.
+    `<script defer src="/shared/demos.js"></script>\n` +
+    `<script defer src="/shared/demo.js"></script>\n</head>`
   );
 }
 

@@ -40,8 +40,9 @@ test('Guía: reordenar se guarda incluso después de un conflicto 409',async()=>
 });
 test('Guía: el agarre se ofrece a editores, las flechas quedan disponibles',()=>{
  const opts={fechaTxt:'30/11/2026',anio:'2026'};const e=hojaGuia(guia,[],{...opts,puedeEditar:true});
- assert.match(e,/draggable="true"/);assert.match(e,/data-acc="mover-arriba"/);assert.match(e,/data-acc="mover-abajo"/);
- assert.doesNotMatch(hojaGuia(guia,[],{...opts,puedeEditar:false}),/draggable=/);
+ // El arrastre pasó a un agarre con Pointer Events (mouse y dedo), no draggable de HTML5.
+ assert.match(e,/class="gt-agarre"/);assert.match(e,/data-acc="mover-arriba"/);assert.match(e,/data-acc="mover-abajo"/);
+ assert.doesNotMatch(hojaGuia(guia,[],{...opts,puedeEditar:false}),/gt-agarre/);
 });
 test('Guía: lector no guarda cambios',async()=>{
  let solicitudes=0;const sync=crearSync({ahora:()=>new Date().toISOString(),fetch:async()=>{solicitudes++;return new Response(JSON.stringify({guia,puedeEditar:false,modulos:{}}));}});await sync.cargar();sync.ejecutar(op);await sync.guardarYa();assert.equal(solicitudes,1);

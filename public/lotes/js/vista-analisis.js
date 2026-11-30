@@ -15,6 +15,7 @@ import { crearFiltroLlenado } from './filtro-llenado.js';
 import { estaVacio } from './envases.js';
 import { crearAnchos, anchoDeTexto } from './anchos-cols.js';
 import { fmtFecha, fmtMes } from './fechas.js';
+import { nivelCeldaAnalisis, techoDeLote } from './formato-condicional.js';
 import { visible } from './selector-anios.js';
 import { confirmar } from './dialogos.js';
 
@@ -540,7 +541,7 @@ function initFiltrosAn(){
  *  repintado con veredictos frescos la repone. */
 function _descolorarFila(tr){
   if (!tr) return;
-  tr.querySelectorAll('.dentro, .fuera').forEach(el => el.classList.remove('dentro', 'fuera'));
+  tr.querySelectorAll('.dentro, .fuera, .atencion').forEach(el => el.classList.remove('dentro', 'fuera', 'atencion'));
   /* El separador esta ARRIBA en el DOM, como hermano: se camina hacia atras
      hasta encontrarlo. Si no se lo descolorara, el lote seguiria diciendo
      "todo en criterio" con una fila que ya no se sabe si lo cumple. */
@@ -749,6 +750,8 @@ export function renderAnalisis(opciones){
   &nbsp;·&nbsp;
   <span class="sw fuera"></span> Valor fuera de criterio
   &nbsp;·&nbsp;
+  <span class="sw atencion"></span> Atención: SO₂ libre sobre el techo de la configuración
+  &nbsp;·&nbsp;
   <span class="sw sep-mal"></span> Lote cuyo último análisis tiene algo fuera de criterio
   &nbsp;·&nbsp;
   <span class="sw vacio"></span> Análisis de un lote sin litros (filas atenuadas)
@@ -916,14 +919,18 @@ export function renderAnalisis(opciones){
        * "hay criterio pero esta fila no se puede juzgar" (sin medicion, o SO2
        * por encima del piso sin pH). Esas celdas quedan sin pintar, que es
        * distinto de pintarlas de verde. */
-      const marca = METRICAS_CON_CRITERIO.has(metric)
-        ? (ver.fuera.has(metric) ? ' fuera' : ver.dentro.has(metric) ? ' dentro' : '')
-        : '';
-
       /* Una sola lectura para las cuatro procedencias (el registro, el lote,
        * analisis.correccion y el veredicto de la API), la misma que usan las
        * opciones del embudo de esta columna. */
       const v = _valorDeColumna(o, metric, fila.tipo);
+      /* El nivel sale de formato-condicional.js: el veredicto del servidor y,
+       * para el SO2 libre, el techo de la configuracion (ambar). Lleva su
+       * texto en el title: el color no va solo. */
+      const niv = METRICAS_CON_CRITERIO.has(metric)
+        ? nivelCeldaAnalisis({ metric, valor: v, ver, techo: metric === 'so2_libre' ? techoDeLote(DATOS().config, loteObjMap.get(String(o.lote))) : null })
+        : null;
+      const marca = niv ? ' ' + niv.nivel : '';
+      const tit = niv ? ` title="${escA(niv.texto)}"` : '';
       /* Lo unico que cambia entre el dato y la pantalla. La celda de Fecha se
        * lee 10/09/2026 y se escribe igual; escribirCelda la vuelve a ISO al
        * guardar, asi que el valor del modelo nunca ve el formato de pantalla. */
@@ -931,10 +938,10 @@ export function renderAnalisis(opciones){
 
       if (c.ro || _esROEnFila(metric, fila.tipo)){
         const cls = 'ro' + marca + (c.num ? ' num' : '');
-        tb += `<td class="${cls}" ${attrs}>${esc(vista)}</td>`;
+        tb += `<td class="${cls}" ${attrs}${tit}>${esc(vista)}</td>`;
       } else {
         const cls = [marca.trim(), c.num ? 'num' : ''].filter(Boolean).join(' ');
-        tb += `<td class="${cls}" ${attrs}>` +
+        tb += `<td class="${cls}" ${attrs}${tit}>` +
               `<input class="cell${c.num?' num':''}${marca}" type="text"${c.num ? ' inputmode="decimal"' : (c.k === 'lote' ? ' inputmode="numeric"' : '')} ` +
               `${attrs} value="${escA(vista)}"></td>`;
       }

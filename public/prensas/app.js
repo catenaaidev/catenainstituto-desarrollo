@@ -228,7 +228,7 @@ function abrirHojaNueva(tipo){
   const t=PM().TIPOS_HOJA_PRENSAS[tipo];
   document.body.classList.add('modo-p-'+tipo.slice(8));
   activarVista(t.vista);
-  if(tipo==='prensas-accion'){ $('accionWrap').style.display='block'; regenerarAccion(); }
+  if(tipo==='prensas-accion'){ $('accionWrap').style.display='block'; arModo=null; arTecho=null; if(!aplicarPropuestaSo2()) regenerarAccion(); }
   else if(tipo==='prensas-agregados'){ $('agrOrdenWrap').style.display='block'; pintarAgrOrden(); }
   const input=$(NRO_INPUT_DE_TIPO[tipo]);
   const contenedor=input.closest('.campo')||input.parentElement;
@@ -282,7 +282,7 @@ function editarHojaGuardada(o){
     fijar('relRecibio',h.recibio); fijar('relInstrucciones',h.instrucciones); fijar('relPie',h.pie);
     if(h.titulo) ordenTitulos.rellenos=h.titulo;
   } else if(o.tipo==='prensas-accion'){
-    filas(arRows); fijar('arFecha',h.fecha); fijar('arNro',o.ot); fijar('arDensidad',h.densidad); fijar('arEmitio',h.emitio);
+    filas(arRows); arModo=h.modo||null; arTecho=h.techo||null; fijar('arFecha',h.fecha); fijar('arNro',o.ot); fijar('arDensidad',h.densidad); fijar('arEmitio',h.emitio);
     fijar('arRecibio',h.recibio); fijar('arMl',h.ml);
     if(h.titulo) ordenTitulos.accion=h.titulo;
   } else if(o.tipo==='prensas-agregados'){
@@ -317,6 +317,10 @@ function abrirHojaGuardada(id){
 let _imprimiendo=false;
 async function imprimirOrdenPrensas(tipo){
   if(_imprimiendo) return;
+  if(tipo==='prensas-accion' && arModo==='por-lote'){
+    const mal=PM().problemasHojaSo2(arRows);
+    if(mal.length){ PM().avisar('No se imprime: '+mal.join(' '),{tipo:'mal'}); return; }
+  }
   _imprimiendo=true;
   try {
     // Copia profunda: la foto trae los arrays vivos del editor (ordenRows,
@@ -685,8 +689,9 @@ function renderScatter(pts, pal){
 }
 
 /* ===================== TABLAS EDITABLES ===================== */
+let _evalLotesFC=new Map();   // evaluación por lote, para colorear la celda Lote (formato condicional)
 const COLS_LOTES=[
-  {k:'lote',label:'Lote',num:true},{k:'variedad',label:'Variedad'},{k:'origen',label:'Lote de Origen',num:true},
+  {k:'lote',label:'Lote',num:true,fc:o=>PM().estadoLote(_evalLotesFC.get(+o.lote),REGLAS)},{k:'variedad',label:'Variedad'},{k:'origen',label:'Lote de Origen',num:true},
   {k:'ig',label:'IG'},{k:'id_origen',label:'ID Lote de Origen'},{k:'ot_prensado',label:'OT prensado'},
   {k:'litros',label:'Litros',num:true},{k:'dia_prensado',label:'Día prensado',date:true},
   {k:'_dias',label:'Días prensado',ro:true,num:true,compute:l=>diasDesde(l.dia_prensado)},
@@ -697,10 +702,10 @@ const COLS_ANA=[
   {k:'_variedad',label:'Variedad',ro:true,compute:a=>loteDe(a).variedad||''},
   {k:'_prensa',label:'Prensa',ro:true,compute:a=>loteDe(a).prensa||''},{k:'mes',label:'Mes',ro:true,num:true,compute:a=>mesDe(a)},
   {k:'fecha',label:'Fecha',date:true,derivaMes:true},{k:'etanol',label:'Etanol',num:true},
-  {k:'ph',label:'pH',num:true,bad:o=>badPH(num(o.ph))},
-  {k:'av',label:'AV',num:true,bad:o=>badAV(num(o.av))},
-  {k:'gluc',label:'Gluc/Fruc',num:true,bad:o=>badGluc(num(o.gluc))},
-  {k:'malico',label:'Málico',num:true,bad:o=>badMalico(num(o.malico))},
+  {k:'ph',label:'pH',num:true,bad:o=>badPH(num(o.ph)),fc:o=>PM().estadoAnalisis('ph',o.ph,REGLAS)},
+  {k:'av',label:'AV',num:true,bad:o=>badAV(num(o.av)),fc:o=>PM().estadoAnalisis('av',o.av,REGLAS)},
+  {k:'gluc',label:'Gluc/Fruc',num:true,bad:o=>badGluc(num(o.gluc)),fc:o=>PM().estadoAnalisis('gluc',o.gluc,REGLAS)},
+  {k:'malico',label:'Málico',num:true,bad:o=>badMalico(num(o.malico)),fc:o=>PM().estadoAnalisis('malico',o.malico,REGLAS)},
   {k:'lactico',label:'Láctico',num:true},{k:'at',label:'AT',num:true},{k:'azucar',label:'Azúcar Red',num:true},
   {k:'so2l',label:'SO2 L',num:true},{k:'so2t',label:'SO2 T',num:true},{k:'ot',label:'OT n°'}];
 
@@ -726,7 +731,7 @@ function tablaEditable(id, cols, rows, sort, onSort, onDel, rowClass, fc){
     tb+=`<tr class="${rc}">`;
     for(const c of cols){
       if(c.ro){ const v=c.compute?c.compute(o):o[c.k]; tb+=`<td class="ro ${c.num?'num':''}">${v==null?'':esc(v)}</td>`; }
-      else { const v=o[c.k]==null?'':o[c.k]; const bad=c.bad&&c.bad(o)?'bad2':''; tb+=`<td><input class="cell ${c.num?'num':''} ${bad}" type="${c.date?'date':'text'}"${c.num?' inputmode="decimal"':''} data-row="${ri}" data-k="${c.k}" value="${escA(v)}"></td>`; }
+      else { const v=o[c.k]==null?'':o[c.k]; const bad=c.bad&&c.bad(o)?'bad2':''; const cf=c.fc?c.fc(o):null; const cfAttr=cf?` fc-${cf.estado}" title="${escA(cf.texto)}" aria-label="${escA(c.label+': '+cf.texto)}`:''; tb+=`<td><input class="cell ${c.num?'num':''} ${bad}${cfAttr}" type="${c.date?'date':'text'}"${c.num?' inputmode="decimal"':''} data-row="${ri}" data-k="${c.k}" value="${escA(v)}"></td>`; }
     }
     tb+=`<td><button class="rowbtn" data-del="${ri}" title="Eliminar">✕</button></td></tr>`;
   });
@@ -954,6 +959,7 @@ function renderLotes(){
   rows=sortRows(rows,sortLotes);
   // mapa de evaluación por lote para resaltar críticos / vencidos
   const evalMap=new Map(); evaluarLotes(mesActual()).forEach(f=>evalMap.set(+f.lote,f));
+  _evalLotesFC=evalMap;
   const rc=o=>{ const f=evalMap.get(+o.lote); const cls=[];
     if(f&&f.noOk)cls.push('crit'); else if(f&&f.vencido)cls.push('venc');
     if(PM().esVaciado(o))cls.push('vacio');
@@ -961,6 +967,7 @@ function renderLotes(){
   tablaEditable('tLotes',COLS_LOTES,rows,sortLotes,k=>{toggleSort(sortLotes,k);_gf('orden:lotes',sortLotes);renderLotes();},o=>{
     if(confirm('¿Eliminar el lote '+o.lote+'?')){ DATOS.lotes.splice(DATOS.lotes.indexOf(o),1); markDirty(); renderLotes(); }}, rc, fcLotes);
   $('lotesCount').textContent=rows.length+' / '+lotesVis().length+' lotes';
+  prepararMovLotes();
 }
 function initFiltroVariedad(){
   const vars=[...new Set(lotesVis().map(l=>(l.variedad||'').trim()).filter(v=>v))].sort();
@@ -1240,10 +1247,12 @@ function renderDegustacion(){
 
 /* ===================== ACCIÓN RÁPIDA (corrección de SO₂, imprimible) ===================== */
 let arRows=[];
+let arModo=null, arTecho=null;   // 'por-lote' = hoja de Correcciones SO₂ (dosis propia por lote)
 const AR_PER_PAGE=35;
 function arFilaVacia(){ return {lote:'', anio:($('arFecha').value||'').slice(0,4)||String(today.getFullYear()),
   vasija:($('arVasija').value||'Barricas'), recip:'1', sol:'Sol 1.030', ml:($('arMl').value||String(REGLAS.ACCION_ML))}; }
 function regenerarAccion(){
+  if(arModo==='por-lote'){ pintarAccion(); return; }   // la hoja por lote no se regenera desde la degustación
   const mes=mesDeg();
   const anio=($('arFecha').value||'').slice(0,4)||String(today.getFullYear());
   const vas=$('arVasija').value||'Barricas', ml=$('arMl').value||String(REGLAS.ACCION_ML);
@@ -1258,14 +1267,199 @@ function regenerarAccion(){
 function fotoAccion(){
   return { filas: arRows, fecha: $('arFecha').value, nro: $('arNro').value, densidad: $('arDensidad').value,
     emitio: $('arEmitio').value, recibio: $('arRecibio').value, ml: $('arMl').value||String(REGLAS.ACCION_ML),
-    titulo: ordenTitulos.accion };
+    titulo: ordenTitulos.accion, modo: arModo, techo: arTecho };
 }
 function pintarAccion(){
   if(pintarHojaGuardada()) return;
-  $('arCount').textContent=arRows.length+' lotes NO OK';
+  $('arCount').textContent=arRows.length+(arModo==='por-lote'?' lotes a corregir (SO₂)':' lotes NO OK');
   $('accionPaginas').innerHTML=PM().htmlHojaAccion(fotoAccion());
 }
-function arAplicar(){ const vas=$('arVasija').value||'Barricas', ml=$('arMl').value||String(REGLAS.ACCION_ML); arRows.forEach(r=>{r.vasija=vas;r.ml=ml;}); pintarAccion(); }
+function arAplicar(){ if(arModo==='por-lote'){ pintarAccion(); return; } const vas=$('arVasija').value||'Barricas', ml=$('arMl').value||String(REGLAS.ACCION_ML); arRows.forEach(r=>{r.vasija=vas;r.ml=ml;}); pintarAccion(); }
+
+/* ===================== MOVIMIENTOS DESDE LOTES (solo lectura) =====================
+   Lee GET /lotes/api/datos (solo si el usuario tiene rol en Lotes) y cruza las
+   OT de trasiego por número de lote (movimientos-lotes.js). Se baja a pedido:
+   el documento de Lotes es pesado. */
+let MOV_LOTES=null, _movCargando=false;
+const puedeVerLotes=()=>!!(window.CIW && window.CIW.modulos && window.CIW.modulos.lotes);
+function prepararMovLotes(){
+  const w=$('movLotesWrap'); if(!w) return;
+  w.hidden=!puedeVerLotes();
+  if(!w.hidden && MOV_LOTES) renderMovLotes();
+}
+async function cargarMovLotes(){
+  if(_movCargando) return; _movCargando=true;
+  const btn=$('btnMovLotes'); btn.disabled=true; $('movLotesCnt').textContent='Cargando…';
+  try{
+    const r=await fetch('/lotes/api/datos');
+    if(!r.ok){ $('movLotesCnt').textContent=(r.status===401||r.status===403)?'Tu usuario no tiene acceso a Lotes.':'No se pudo leer Lotes ('+r.status+').'; return; }
+    const j=await r.json();
+    MOV_LOTES=PM().movimientosPorLotePrensa(DATOS.lotes, j);
+    renderMovLotes();
+  }catch(e){ $('movLotesCnt').textContent='No se pudo leer Lotes: '+e.message; }
+  finally{ _movCargando=false; btn.disabled=false; btn.textContent='Actualizar movimientos'; }
+}
+function renderMovLotes(){
+  const vis=new Set(lotesVis().map(l=>String(l.lote??'').trim()));
+  const ml=new Map(DATOS.lotes.map(l=>[String(l.lote??'').trim(),l]));
+  const filas=[];
+  for(const [k,lista] of MOV_LOTES) if(vis.has(k)) for(const m of lista) filas.push({k,m});
+  filas.sort((a,b)=>(+a.k)-(+b.k) || (b.m.fecha||'').localeCompare(a.m.fecha||''));
+  const dash='<span style="color:var(--muted)">—</span>';
+  const h='<thead><tr><th class="num">Lote</th><th>Variedad</th><th>OT</th><th>Fecha</th><th>Estado OT</th><th>Rol del lote</th><th class="num">Litros</th><th>Cruce</th></tr></thead>';
+  const tb='<tbody>'+(filas.length?filas.map(({k,m})=>{
+    const l=ml.get(k)||{};
+    const cert=m.certeza==='confirmado'?'<span class="cert-ok">Confirmado</span>':'<span class="cert-pos" title="'+escA(m.nota)+'">Posible</span>'+(m.nota?'<div style="font-size:11px;color:var(--muted)">'+esc(m.nota)+'</div>':'');
+    return '<tr><td class="num">'+esc(k)+'</td><td>'+(l.variedad?esc(l.variedad):dash)+'</td>'
+      +'<td><a href="'+escA(PM().urlOT(m.ot_id))+'" target="_blank" rel="noopener">OT '+esc(m.numero||'—')+'</a></td>'
+      +'<td>'+(m.fecha?esc(m.fecha):dash)+'</td><td>'+esc(m.estado)+'</td><td>'+esc(PM().ROLES_MOV[m.rol]||m.rol)+'</td>'
+      +'<td class="num">'+(m.litros==null||m.litros===''?dash:esc(m.litros))+'</td><td>'+cert+'</td></tr>';
+  }).join(''):'<tr><td colspan="8" style="padding:14px;color:var(--muted)">Ninguna OT de Lotes mueve vino de estos lotes de prensa.</td></tr>')+'</tbody>';
+  $('tMovLotes').innerHTML=h+tb;
+  const pos=filas.filter(f=>f.m.certeza!=='confirmado').length;
+  $('movLotesCnt').textContent=filas.length+' movimiento(s)'+(pos?' · '+pos+' posible(s)':'');
+}
+
+/* ===================== CORRECCIONES SO₂ (por lote de prensa) =====================
+   Mismo cálculo que Lotes (so2-prensas.js reutiliza sus módulos puros). La OT
+   sale por la hoja Acción rápida en modo "por lote". */
+let so2Sel=new Set();
+const SO2_ORDEN_KEY='prensas_so2_orden';
+function renderSo2(){
+  const q=($('buscaSo2').value||'').toLowerCase().trim();
+  const soloCorr=$('so2SoloCorregir').checked;
+  let rows=PM().proponerCorreccionesSo2(DATOS, lotesVis());
+  if(q) rows=rows.filter(r=>[r.lote,r.variedad,r.prensa].some(v=>v!=null&&String(v).toLowerCase().includes(q)));
+  const total=rows.length, aCorregir=rows.filter(r=>r.estado==='corregir').length;
+  if(soloCorr) rows=rows.filter(r=>r.estado==='corregir');
+  rows=rows.slice().sort((a,b)=>(+a.lote)-(+b.lote));
+  const dash='<span style="color:var(--muted)">—</span>';
+  const f1=v=>v==null?dash:esc(Number(v).toFixed(1));
+  const todos=rows.filter(r=>r.estado==='corregir');
+  const allOn=todos.length>0 && todos.every(r=>so2Sel.has(String(r.lote)));
+  const h='<thead><tr><th><input type="checkbox" id="so2All" title="Elegir todos los que hay que corregir"'+(allOn?' checked':'')+'></th>'
+    +'<th class="num">Lote</th><th>Variedad</th><th>Prensa</th><th class="num">Litros</th><th class="num">SO₂ libre</th><th class="num">pH</th>'
+    +'<th class="num">Objetivo</th><th class="num">Techo</th><th class="num">mL Sol 1.030</th><th class="num">MBK (g)</th><th>Estado</th></tr></thead>';
+  const tb='<tbody>'+(rows.length?rows.map(r=>{
+    const k=escA(String(r.lote)), corr=r.estado==='corregir';
+    return '<tr class="'+(r.estado==='vaciado'?'vacio':'')+'"><td>'+(corr?'<input type="checkbox" data-so2sel="'+k+'"'+(so2Sel.has(String(r.lote))?' checked':'')+'>':'')+'</td>'
+      +'<td class="num">'+esc(r.lote)+'</td><td>'+(r.variedad?esc(r.variedad):dash)+'</td><td>'+(r.prensa?esc(r.prensa):dash)+'</td>'
+      +'<td class="num">'+(r.litros==null?dash:esc(r.litros))+'</td>'
+      +'<td class="num">'+(r.so2l==null?dash:esc(r.so2l))+(r.fecha_so2?'<div class="so2-estado">'+esc(r.fecha_so2)+'</div>':'')+'</td>'
+      +'<td class="num">'+(r.ph==null?dash:esc(r.ph))+'</td><td class="num">'+f1(r.objetivo)+'</td><td class="num">'+esc(r.techo)+'</td>'
+      +'<td class="num"><b>'+(corr?esc(r.ml):'')+'</b></td><td class="num">'+(corr?esc(r.mbk_g):'')+'</td>'
+      +'<td><b>'+esc(PM().ESTADOS_SO2[r.estado]||r.estado)+'</b><div class="so2-estado">'+esc(r.motivo)+'</div></td></tr>';
+  }).join(''):'<tr><td colspan="12" style="padding:14px;color:var(--muted)">No hay lotes para mostrar con estos filtros.</td></tr>')+'</tbody>';
+  $('tSo2').innerHTML=h+tb;
+  $('so2Cnt').textContent=aCorregir+' a corregir de '+total+' lotes · '+so2Sel.size+' elegidos · techo '+PM().techoSo2Prensas(DATOS.config)+' ppm';
+  $('btnSo2Orden').disabled=!!(window.CIW && window.CIW.rol==='lector');
+}
+function so2ArmarOrden(){
+  const props=PM().proponerCorreccionesSo2(DATOS, lotesVis()).filter(r=>r.estado==='corregir' && so2Sel.has(String(r.lote)));
+  if(!props.length){ PM().avisar('Elegí al menos un lote a corregir.',{tipo:'mal'}); return; }
+  const filas=PM().filasHojaSo2(props, String(today.getFullYear()));
+  const mal=PM().problemasHojaSo2(filas);
+  if(mal.length){ PM().avisar(mal.join(' '),{tipo:'mal'}); return; }
+  try{ sessionStorage.setItem(SO2_ORDEN_KEY, JSON.stringify({filas, techo:PM().techoSo2Prensas(DATOS.config), ts:Date.now()})); }
+  catch(e){ PM().avisar('No se pudo preparar la orden en este navegador.',{tipo:'mal'}); return; }
+  location.href='/prensas/?orden='+encodeURIComponent('nueva:prensas-accion')+'&so2=1&volver='+encodeURIComponent('/ordenes/');
+}
+/* Al abrir la hoja nueva de Acción rápida con ?so2=1: cargar la propuesta. */
+function aplicarPropuestaSo2(){
+  if(new URLSearchParams(location.search).get('so2')!=='1') return false;
+  let o=null; try{ o=JSON.parse(sessionStorage.getItem(SO2_ORDEN_KEY)||'null'); sessionStorage.removeItem(SO2_ORDEN_KEY); }catch(e){}
+  if(!o || !Array.isArray(o.filas) || !o.filas.length) return false;
+  arModo='por-lote'; arTecho=o.techo||40; arRows=o.filas;
+  pintarAccion();
+  return true;
+}
+function setupSo2(){
+  $('buscaSo2').oninput=renderSo2;
+  $('so2SoloCorregir').onchange=renderSo2;
+  $('btnSo2Orden').onclick=()=>{ if(dirty && !confirm('Hay cambios sin guardar. Quedan como borrador en este equipo, pero conviene guardarlos antes. ¿Seguir?')) return; so2ArmarOrden(); };
+  const t=$('tSo2');
+  t.addEventListener('change',e=>{
+    const c=e.target.closest('[data-so2sel]');
+    if(c){ if(c.checked) so2Sel.add(c.dataset.so2sel); else so2Sel.delete(c.dataset.so2sel); renderSo2(); return; }
+    if(e.target.id==='so2All'){
+      t.querySelectorAll('[data-so2sel]').forEach(x=>{ if(e.target.checked) so2Sel.add(x.dataset.so2sel); else so2Sel.delete(x.dataset.so2sel); });
+      renderSo2();
+    }
+  });
+}
+
+/* ===================== CINTA ROJA DESDE DEGUSTACIÓN =====================
+   Escanea el código de una barrica y la marca con cinta roja (motivo
+   "Degustación") en el inventario de Barriles: POST /barriles/api/cinta-roja
+   {num, motivo}, que marca UNA fila con compare-and-swap en el servidor.
+   Cámara: BarcodeDetector; si el navegador no lo tiene, ZXing (el mismo
+   /barriles/zxing.min.js de Barriles); y siempre entrada manual. */
+const puedeCintaRoja=()=>{ const r=window.CIW && window.CIW.modulos && window.CIW.modulos.barriles; return !!r && r!=='lector'; };
+const _cinta={stream:null,timer:null,zx:null,ocupado:false,ultimo:'',ultimoTs:0,marcadas:[]};
+function cerrarEscanerCinta(){
+  const c=_cinta;
+  if(c.timer){ clearInterval(c.timer); c.timer=null; }
+  if(c.zx){ try{ c.zx.reset(); }catch(e){} c.zx=null; }
+  if(c.stream){ c.stream.getTracks().forEach(t=>t.stop()); c.stream=null; }
+  cerrarOverlay();
+}
+function cintaMsg(texto, ok){ const el=$('cintaRes'); if(!el) return; el.textContent=texto; el.style.color=ok===true?'var(--ok)':ok===false?'var(--nook)':'var(--muted)'; }
+async function marcarCintaRoja(codigo){
+  const c=_cinta; codigo=String(codigo||'').trim();
+  if(!codigo || c.ocupado) return;
+  if(codigo===c.ultimo && Date.now()-c.ultimoTs<4000) return;   // la cámara lee el mismo código varias veces
+  c.ultimo=codigo; c.ultimoTs=Date.now(); c.ocupado=true;
+  cintaMsg('Marcando la barrica '+codigo+'…');
+  try{
+    const probar=async num=>{
+      const r=await fetch('/barriles/api/cinta-roja',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({num,motivo:'Degustación'})});
+      return {r, j:await r.json().catch(()=>({}))};
+    };
+    let num=codigo, {r,j}=await probar(num);
+    const sinCeros=codigo.replace(/^0+(?=\d)/,'');
+    if(r.status===404 && sinCeros!==codigo){ num=sinCeros; ({r,j}=await probar(num)); }
+    if(r.ok){
+      if(navigator.vibrate) navigator.vibrate(80);
+      c.marcadas.push(num);
+      cintaMsg('Barrica '+num+' marcada con cinta roja. Marcadas ahora: '+c.marcadas.join(', ')+'. Escaneá otra o cerrá.', true);
+    } else if(r.status===403){ cintaMsg('Tu usuario no puede escribir en el inventario de Barriles.', false); }
+    else if(r.status===404){ cintaMsg('La barrica '+codigo+' no está en el inventario de Barriles.', false); }
+    else { cintaMsg((j.detalles&&j.detalles[0])||j.error||('No se pudo marcar ('+r.status+').'), false); }
+  }catch(e){ cintaMsg('Sin conexión: no se marcó la barrica '+codigo+'.', false); }
+  finally{ c.ocupado=false; }
+}
+async function abrirEscanerCinta(){
+  _cinta.marcadas=[]; _cinta.ultimo='';
+  mostrarOverlay(
+    '<h3 style="margin:0 0 6px">Cinta roja por degustación</h3>'+
+    '<p style="color:var(--muted);margin:0 0 12px">Apuntá la cámara al código de la barrica, o escribí su número. Se marca en el inventario de Barriles.</p>'+
+    '<video id="cintaVideo" class="cam-prensas" playsinline muted></video>'+
+    '<div style="margin-top:12px;display:flex;gap:8px;justify-content:center"><input class="txt" id="cintaManual" placeholder="N° de barrica" inputmode="numeric" style="width:160px"><button class="btn primary" id="cintaOk">Marcar</button></div>'+
+    '<div id="cintaRes" role="status" aria-live="polite"></div>'+
+    '<div style="margin-top:14px"><button class="btn" id="cintaCerrar">Cerrar</button></div>');
+  $('cintaCerrar').onclick=cerrarEscanerCinta;
+  const manual=()=>{ const v=$('cintaManual').value; $('cintaManual').value=''; marcarCintaRoja(v); };
+  $('cintaOk').onclick=manual;
+  $('cintaManual').onkeydown=e=>{ if(e.key==='Enter'){ e.preventDefault(); manual(); } };
+  const video=$('cintaVideo');
+  if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){ video.style.display='none'; cintaMsg('Este navegador no abre la cámara (¿falta https?). Usá el número a mano.'); return; }
+  try{
+    if('BarcodeDetector' in window){
+      _cinta.stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'},audio:false});
+      video.srcObject=_cinta.stream; await video.play();
+      const det=new BarcodeDetector({formats:await BarcodeDetector.getSupportedFormats()});
+      _cinta.timer=setInterval(async()=>{
+        if(!$('cintaVideo')){ cerrarEscanerCinta(); return; }   // el overlay se cerró por otro lado
+        try{ const cs=await det.detect(video); if(cs.length) marcarCintaRoja(cs[0].rawValue); }catch(e){}
+      },300);
+    } else {
+      if(!window.ZXing){ await new Promise((ok,mal)=>{ const sc=document.createElement('script'); sc.src='/barriles/zxing.min.js'; sc.onload=ok; sc.onerror=()=>mal(new Error('No se pudo cargar el lector de códigos.')); document.head.appendChild(sc); }); }
+      _cinta.zx=new ZXing.BrowserMultiFormatReader();
+      await _cinta.zx.decodeFromConstraints({video:{facingMode:'environment'}},video,res=>{ if(res) marcarCintaRoja(res.getText()); });
+    }
+    cintaMsg('Apuntá al código de la barrica…');
+  }catch(e){ video.style.display='none'; cintaMsg('No se pudo abrir la cámara ('+e.message+'). Usá el número a mano.', false); }
+}
 
 /* ===================== CARGAR ANÁLISIS ===================== */
 // orden esperado: 0 Lote,1 Vasija,2 Año,3 Fecha,4 Etanol,5 PH,6 AV,7 Gluc,8 Málico,9 Láctico,10 AT,11 Azúcar,12 BRIX,13 SO2L
@@ -1493,10 +1687,10 @@ function pintarOrden(){
     const sufijo=totMapasOrd>1?` (${i+1} de ${totMapasOrd})`:'';
     html+=`<div class="orden-hoja oh-mapa">`+
       PM().ohTop()+
-      `<div class="oh-titulo">Mapa de barriles${sufijo}</div>`+
+      `<div class="oh-titulo">Inventario de barricas${sufijo}</div>`+
       `<div class="oh-meta"><span><b>Fecha:</b> ${fechaTxt}</span><span>${anio}</span><span><b>N° de Orden:</b> ${nro}</span></div>`+
       `<div class="oh-banda"><span>MUESTRAS</span><span>${dia}</span><span>Lab CIW + Degustación</span></div>`+
-      `<img class="oh-mapa-img" src="${m.src}" alt="Mapa de barriles">`+
+      `<img class="oh-mapa-img" src="${m.src}" alt="Inventario de barricas">`+
       `<input class="oh-mapa-pie" data-mapapieord="${i}" value="${escA(m.pie||'')}" placeholder="Escribí una descripción de la imagen…">`+
     `</div>`;
   });
@@ -1589,10 +1783,10 @@ function pintarRelleno(){
     const sufijo=totMapas>1?` (${i+1} de ${totMapas})`:'';
     html+=`<div class="orden-hoja oh-mapa">`+
       PM().ohTop()+
-      `<div class="oh-titulo">Mapa de barriles${sufijo}</div>`+
+      `<div class="oh-titulo">Inventario de barricas${sufijo}</div>`+
       `<div class="oh-meta"><span><b>Fecha:</b> ${fechaTxt}</span><span>${anio}</span><span><b>N° de Orden:</b> ${nro}</span></div>`+
       `<div class="oh-banda"><span>RELLENOS</span><span>${dia}</span><span>Lab CIW + Degustación</span></div>`+
-      `<img class="oh-mapa-img" src="${m.src}" alt="Mapa de barriles">`+
+      `<img class="oh-mapa-img" src="${m.src}" alt="Inventario de barricas">`+
       `<input class="oh-mapa-pie" data-mapapie="${i}" value="${escA(m.pie||'')}" placeholder="Escribí una descripción de la imagen…">`+
     `</div>`;
   });
@@ -1622,7 +1816,16 @@ function renderConfig(){
   if(grupo!==null) h+='</div>';
   $('cfgCriterios').innerHTML=h;
   pintarConfigTextos();
+  renderCfgSo2();
 }
+/* Techo de SO₂ de Prensas: se puede BAJAR (máx. 40 ppm, el techo operativo de CIW). */
+function renderCfgSo2(){
+  const t=PM().techoSo2Prensas(DATOS.config), g=DATOS.config&&DATOS.config.so2_prensas&&DATOS.config.so2_prensas.techo;
+  $('cfgSo2').innerHTML=`<div class="card cfg-card"><h3>Techo de SO₂ libre</h3>`+
+    `<div class="cfg-valor"><input class="txt cfg-input" id="cfgSo2Techo" type="number" min="1" max="40" step="any" value="${escA(g==null?'':t)}" placeholder="40"><span class="cfg-unidad">ppm</span></div>`+
+    `<div class="cfg-regla">Las correcciones de SO₂ nunca proponen un objetivo por encima de este valor (máximo 40).</div><div class="cfg-def">Por defecto: 40 ppm${g!=null&&+g!==40?' · <b>modificado</b>':''}</div></div>`;
+}
+
 /* Frases, "modificado" y avisos: se repintan sin rearmar los inputs (no pierde el foco). */
 function pintarConfigTextos(){
   const guardado=(DATOS.config&&DATOS.config.alertas)||{};
@@ -1654,9 +1857,19 @@ function setupConfig(){
     const inp=e.target.closest('input.cfg-input'); if(!inp) return;
     if(inp.value.trim()===''||inp.classList.contains('cfg-mal')){ inp.value=reglasAlertas(DATOS.config)[inp.dataset.k]; inp.classList.remove('cfg-mal'); inp.title=''; }
   });
+  $('cfgSo2').addEventListener('input',e=>{
+    const inp=e.target.closest('#cfgSo2Techo'); if(!inp) return;
+    const mal=PM().problemaTechoConfig(inp.value);
+    inp.classList.toggle('cfg-mal',!!mal); inp.title=mal||'';
+    if(mal) return;
+    if(!DATOS.config) DATOS.config={};
+    const txt=inp.value.trim();
+    if(txt==='') delete DATOS.config.so2_prensas; else DATOS.config.so2_prensas={techo:num(txt)};
+    markDirty();
+  });
   $('btnCfgRestaurar').onclick=()=>{
     if(!confirm('¿Volver todos los criterios de alerta a los valores por defecto?\n\nEl cambio queda firme cuando guardes con Guardar.')) return;
-    if(DATOS.config) delete DATOS.config.alertas;
+    if(DATOS.config){ delete DATOS.config.alertas; delete DATOS.config.so2_prensas; }
     aplicarReglas(); markDirty(); renderConfig();
   };
 }
@@ -1678,6 +1891,7 @@ function renderActive(){
   else if(v==='orden')renderOrden();
   else if(v==='relleno')renderRelleno();
   else if(v==='config')renderConfig();
+  else if(v==='so2')renderSo2();
 }
 /* Muestra la vista <v> (#v-<v>), marca el/los botones de pestaña activos y
    dibuja. Es lo que hacía a mano el click de setupTabs; se extrae para que el
@@ -1768,13 +1982,17 @@ function setup(){
   setupTabs();
   setupSolapas();
   setupConfig();
+  setupSo2();
+  $('btnMovLotes').onclick=cargarMovLotes;
+  $('btnCintaRoja').hidden=!puedeCintaRoja();
+  $('btnCintaRoja').onclick=abrirEscanerCinta;
   pedirUsuario(false);
   $('usuario').onclick=()=>pedirUsuario(true);
   $('btnHistorial').onclick=verHistorial;
   $('btnConectar').onclick=mostrarQR;
   $('selMes').onchange=()=>{ _gf('selMes',$('selMes').value); renderActive(); };
   $('btnGuardar').onclick=()=>guardar();   // ojo: sin argumento (el click pasaría el evento como "forzar")
-  $('btnExport').onclick=async()=>{ if(dirty){ if(!await guardar())return; } CIW_EXPORTAR('prensas', DATOS); };
+  $('btnExport').onclick=async()=>{ if(dirty){ if(!await guardar())return; } (window.CIW_EXPORTAR_ASISTENTE||CIW_EXPORTAR)('prensas', DATOS); };
   $('buscaLotes').oninput=()=>{ _gf('buscaLotes',$('buscaLotes').value); renderLotes(); }; $('btnAddLote').onclick=()=>{ DATOS.lotes.unshift({lote:null,variedad:null,origen:null,ig:null,id_origen:null,ot_prensado:null,litros:null,dia_prensado:null,prensa:null,so2_agregado:null,comentario:null,accion:null,comentario2:null,accion2:null}); markDirty(); renderLotes(); };
   $('buscaAna').oninput=()=>{ _gf('buscaAna',$('buscaAna').value); renderAnalisis(); };
   $('btnLimpiarFltAna').onclick=limpiarFiltrosAna;
@@ -1798,7 +2016,7 @@ function setup(){
   })();
   // acción rápida (corrección SO2)
   if(!$('arFecha').value){ const d=new Date(),z=n=>String(n).padStart(2,'0'); $('arFecha').value=`${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())}`; }
-  $('btnArRegenerar').onclick=regenerarAccion;
+  $('btnArRegenerar').onclick=()=>{ arModo=null; arTecho=null; regenerarAccion(); };
   $('btnArImprimir').onclick=()=>imprimirOrdenPrensas('prensas-accion');
   ['arNro','arFecha','arDensidad','arEmitio','arRecibio'].forEach(id=>{ const el=$(id); el.addEventListener('input',pintarAccion); el.addEventListener('change',pintarAccion); });
   $('arVasija').oninput=arAplicar; $('arMl').oninput=arAplicar;

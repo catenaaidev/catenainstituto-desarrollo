@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Imprimir QR · Inventario CIW</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<style>
+:root{--tinta:#101828;--muted:#667085;--linea:#e4e7ec;--vino:#8e1f45;--fondo:#f5f6f8}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.5 system-ui,sans-serif;color:var(--tinta);background:var(--fondo)}
+main{max-width:980px;margin:auto;padding:20px 16px 48px}
+.eyebrow{font-size:11px;letter-spacing:2px;font-weight:700;color:var(--vino)}
+h1{font-size:30px;margin:4px 0}
+p{color:var(--muted)}
+.panel{background:#fff;border:1px solid var(--linea);border-radius:14px;padding:16px 18px;margin:14px 0}
+.fila{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:8px 0}
+input[type=search],input[type=text]{font:inherit;padding:8px 10px;border:1px solid #c5cad3;border-radius:8px;min-width:200px}
+button{font:inherit;font-weight:600;padding:8px 14px;border-radius:8px;border:1px solid var(--vino);background:var(--vino);color:#fff;cursor:pointer}
+button.sec{background:#fff;color:var(--vino)}
+button:disabled{opacity:.5;cursor:default}
+.elegir{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:6px;max-height:340px;overflow:auto;padding:4px}
+.elegir label{display:flex;gap:6px;align-items:center;padding:5px 8px;border:1px solid var(--linea);border-radius:8px;background:#fff;font-size:14px;cursor:pointer}
+h2{font-size:15px;margin:10px 0 4px}
+#cuenta{font-weight:600}
+.hoja{display:none}
+.hoja .pagina{display:grid;grid-template-columns:repeat(3,1fr);gap:6mm;padding:0;page-break-after:always;break-after:page}
+.hoja .pagina:last-child{page-break-after:auto;break-after:auto}
+.etq{border:1px dashed #999;padding:4mm;text-align:center;display:flex;flex-direction:column;align-items:center;justify-content:center;height:56mm}
+.etq svg{width:34mm;height:34mm}
+.etq b{font-size:15pt;margin-top:2mm}
+.etq small{font-size:8pt;color:#444}
+@media print{
+  @page{size:A4;margin:10mm}
+  body{background:#fff}
+  main>*:not(.hoja){display:none!important}
+  main{padding:0;max-width:none}
+  .hoja{display:block}
+}
+</style></head><body><main>
+<span class="eyebrow">CATENA INSTITUTE OF WINE · INVENTARIO</span>
+<h1>Imprimir QR de vasijas</h1>
+<p>Elegí las vasijas y generá una hoja A4 (12 etiquetas por página, 3 por fila). Al escanear el QR se abre el tablero de la vasija con la información actualizada; hace falta tener sesión iniciada.</p>
+<div class="panel" id="cargando">Cargando vasijas…</div>
+<div class="panel" id="selector" hidden>
+  <div class="fila">
+    <input type="search" id="filtro" placeholder="Filtrar por número (ej: 170)" aria-label="Filtrar vasijas">
+    <button type="button" class="sec" id="selVisibles">Marcar las visibles</button>
+    <button type="button" class="sec" id="selNinguna">Desmarcar todas</button>
+    <span id="cuenta">0 elegidas</span>
+  </div>
+  <h2>Tanques y vasijas fijas</h2>
+  <div class="elegir" id="listaTanques"></div>
+  <h2 id="tituloBarricas">Barricas y barriles</h2>
+  <div class="elegir" id="listaBarricas"></div>
+  <div class="fila">
+    <label>Números sueltos (separados por coma o espacio): <input type="text" id="extra" placeholder="ej: 201 202 B-15"></label>
+  </div>
+  <div class="fila"><button type="button" id="generar" disabled>Generar hoja e imprimir</button></div>
+</div>
+<div class="hoja" id="hoja" aria-hidden="true"></div>
+<script src="/shared/qrcode-generator.min.js"></script>
+<script>
+(function(){
+  'use strict';
+  var $ = function(id){ return document.getElementById(id); };
+  var tanques = [], barricas = [];
+  var elegidas = new Set(); // clave "t:201" o "b:1234"
+
+  function el(tag, cls, txt){ var e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; }
+
+  function url(tipo, num){
+    return location.origin + '/inventario/vasija.html?num=' + encodeURIComponent(num) + (tipo === 'b' ? '&tipo=barrica' : '');
+  }
+  function qrSvg(texto){
+    var qr = qrcode(0, 'M'); qr.addData(texto); qr.make();
+    return qr.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
+  }
+
+  function casilla(tipo, num, etiqueta){
+    var l = el('label'); l.dataset.num = num;
+    var c = document.createElement('input'); c.type = 'checkbox'; c.dataset.clave = tipo + ':' + num;
+    c.checked = elegidas.has(c.dataset.clave);
+    c.addEventListener('change', function(){ if (c.checked) elegidas.add(c.dataset.clave); else elegidas.delete(c.dataset.clave); actualizar(); });
+    l.appendChild(c); l.appendChild(document.createTextNode(' ' + (etiqueta || num)));
+    return l;
+  }
+  function pintarListas(){
+    var t = $('listaTanques'), b = $('listaBarricas');
+    t.textContent = ''; b.textContent = '';
+    tanques.forEach(function(v){ var l = casilla('t', v.num, v.num); l.title = v.tipo; t.appendChild(l); });
+    // Barricas: pueden ser miles; se dibujan solo las que coinciden con el filtro (máx. 400).
+    var f = $('filtro').value.trim().toLowerCase(), n = 0;
+    for (var i = 0; i < barricas.length && n < 400; i++) {
+      if (f && barricas[i].toLowerCase().indexOf(f) < 0) continue;
+      b.appendChild(casilla('b', barricas[i])); n++;
+    }
+    $('tituloBarricas').textContent = 'Barricas y barriles' + (barricas.length ? ' (' + barricas.length + (n < barricas.length && !f ? ', se muestran ' + n + ': usá el filtro' : '') + ')' : '');
+    filtrar();
+  }
+  function filtrar(){
+    var f = $('filtro').value.trim().toLowerCase();
+    Array.prototype.forEach.call(document.querySelectorAll('#listaTanques label'), function(l){ l.style.display = !f || l.dataset.num.toLowerCase().indexOf(f) >= 0 ? '' : 'none'; });
+  }
+  function actualizar(){
+    $('cuenta').textContent = elegidas.size + (elegidas.size === 1 ? ' elegida' : ' elegidas');
+    $('generar').disabled = !elegidas.size && !$('extra').value.trim();
+  }
+
+  function pedidas(){
+    var out = [], vistos = new Set();
+    function agregar(tipo, num){ var k = tipo + ':' + num; if (!vistos.has(k)) { vistos.add(k); out.push({ tipo: tipo, num: num }); } }
+    tanques.forEach(function(v){ if (elegidas.has('t:' + v.num)) agregar('t', v.num); });
+    elegidas.forEach(function(k){ if (k.charAt(0) === 'b') agregar('b', k.slice(2)); });
+    // Sueltos: si coincide con una barrica del inventario va como barrica; si no, como vasija fija.
+    $('extra').value.split(/[\s,;]+/).filter(Boolean).forEach(function(n){ agregar(barricas.indexOf(n) >= 0 && !tanques.some(function(v){ return v.num === n; }) ? 'b' : 't', n); });
+    return out;
+  }
+
+  function generar(){
+    var lista = pedidas(), hoja = $('hoja');
+    hoja.textContent = '';
+    for (var i = 0; i < lista.length; i += 12) {
+      var pag = el('div', 'pagina');
+      lista.slice(i, i + 12).forEach(function(x){
+        var e = el('div', 'etq');
+        var holder = el('div'); holder.innerHTML = qrSvg(url(x.tipo, x.num)); // SVG generado localmente, sin datos de usuario
+        e.appendChild(holder.firstChild);
+        e.appendChild(el('b', '', (x.tipo === 'b' ? 'Barrica ' : 'Vasija ') + x.num));
+        e.appendChild(el('small', '', 'CIW · escanear para ver el estado'));
+        pag.appendChild(e);
+      });
+      hoja.appendChild(pag);
+    }
+    window.print();
+  }
+
+  async function iniciar(){
+    try {
+      var r = await fetch('/api/vasija?lista=1', { cache: 'no-store', credentials: 'same-origin' });
+      if (r.status === 401) { location.replace('/login.html?volver=' + encodeURIComponent(location.pathname)); return; }
+      if (r.status === 403) { $('cargando').textContent = 'Tu usuario no tiene acceso al inventario.'; return; }
+      if (!r.ok) throw new Error('http ' + r.status);
+      var d = await r.json();
+      tanques = d.tanques || []; barricas = d.barricas || [];
+      $('cargando').hidden = true; $('selector').hidden = false;
+      pintarListas(); actualizar();
+    } catch (e) { $('cargando').textContent = 'No se pudo cargar la lista de vasijas. Probá de nuevo.'; }
+  }
+  $('filtro').addEventListener('input', pintarListas);
+  $('extra').addEventListener('input', actualizar);
+  $('selVisibles').addEventListener('click', function(){
+    Array.prototype.forEach.call(document.querySelectorAll('.elegir label'), function(l){
+      if (l.style.display === 'none') return;
+      var c = l.querySelector('input'); c.checked = true; elegidas.add(c.dataset.clave);
+    });
+    actualizar();
+  });
+  $('selNinguna').addEventListener('click', function(){ elegidas.clear(); Array.prototype.forEach.call(document.querySelectorAll('.elegir input'), function(c){ c.checked = false; }); actualizar(); });
+  $('generar').addEventListener('click', generar);
+  iniciar();
+})();
+</script></main></body></html>

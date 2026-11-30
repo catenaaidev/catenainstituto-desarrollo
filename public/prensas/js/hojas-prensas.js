@@ -253,8 +253,11 @@ export function htmlHojaAccion(foto, { soloLectura = false } = {}) {
   const { fechaTxt, anio } = fmtFecha(f.fecha);
   const nro = esc(f.nro || ''), dens = esc(f.densidad || ''), emitio = esc(f.emitio || ''), recibio = esc(f.recibio || '');
   const ml = esc(f.ml || '');
+  // Modo "por lote" (Correcciones SO₂): cada fila trae SU dosis total en mL,
+  // calculada a objetivo molecular con techo; no hay dosis fija por vasija.
+  const porLote = f.modo === 'por-lote';
   const pages = Math.max(1, Math.ceil(filas.length / AR_PER_PAGE));
-  const theadCols = `<th class="c oh-check">Check</th><th class="c">Lote</th><th class="c">Año</th><th>N° vasija</th><th class="c">Cant. recipientes</th><th>P - MBK - Sol1030</th><th class="c">mL por vasija</th>` +
+  const theadCols = `<th class="c oh-check">Check</th><th class="c">Lote</th><th class="c">Año</th><th>${porLote ? 'Detalle' : 'N° vasija'}</th><th class="c">Cant. recipientes</th><th>P - MBK - Sol1030</th><th class="c">${porLote ? 'mL a agregar (lote)' : 'mL por vasija'}</th>` +
     (soloLectura ? '' : `<th class="delcol"></th>`);
   const colspan = soloLectura ? 7 : 8;
   let html = '';
@@ -266,7 +269,9 @@ export function htmlHojaAccion(foto, { soloLectura = false } = {}) {
       ohTitulo('accion', f.titulo, soloLectura) +
       `<div class="oh-meta"><span><b>Fecha:</b> ${fechaTxt}</span><span>${anio}</span><span><b>N° de Orden:</b> ${nro}</span></div>` +
       `<div class="oh-banda"><span>CORRECCIÓN DE ANHÍDRIDO SULFUROSO</span></div>` +
-      `<div class="oh-nota">Por cada barril/vasija agregar <b>${ml} mL de Solución 1.030</b>. Chequear el valor de la solución con DMA: si es menor a 1,028 concentrar, si es mayor a 1,032 diluir. Homogeneizar. &nbsp;&nbsp;<b>Densidad:</b> ${dens || '____________'} (completar)</div>` +
+      (porLote
+        ? `<div class="oh-nota">Agregar a cada lote los <b>mL de Solución 1.030</b> de la última columna (dosis total del lote, a objetivo de SO₂ libre con techo de ${esc(f.techo || 40)} ppm). Chequear el valor de la solución con DMA: si es menor a 1,028 concentrar, si es mayor a 1,032 diluir. Homogeneizar. &nbsp;&nbsp;<b>Densidad:</b> ${dens || '____________'} (completar)</div>`
+        : `<div class="oh-nota">Por cada barril/vasija agregar <b>${ml} mL de Solución 1.030</b>. Chequear el valor de la solución con DMA: si es menor a 1,028 concentrar, si es mayor a 1,032 diluir. Homogeneizar. &nbsp;&nbsp;<b>Densidad:</b> ${dens || '____________'} (completar)</div>`) +
       `<table><thead><tr>${theadCols}</tr></thead>` +
       `<tbody>${cuerpo || `<tr><td colspan="${colspan}" class="c" style="padding:18px">No hay lotes NO OK en la degustación del mes.</td></tr>`}</tbody></table>` +
       `<div class="oh-pie"><div class="firma"><b>Emitió:</b> ${emitio} &nbsp;&nbsp; Firma:</div><div class="firma"><b>Recibió:</b> ${recibio} &nbsp;&nbsp; Firma:</div></div>` +

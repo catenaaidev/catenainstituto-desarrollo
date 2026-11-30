@@ -1,0 +1,7 @@
+CIW 11 - Agregados en OT de trasiegos
+Base: Desarrollo integrado 09 + actualización 10.
+Se conserva el selector Otro agregado y se valida cantidad positiva, unidad, lote y OT. Se bloquea el registro desde panel desactualizado o lector.
+El importe es total por lote; repetir producto, OT, lote y fecha reemplaza el vigente.
+No hay migraciones ni cambios en impresión.
+Prueba: node --test test-local/ciw-11-agregados-ot.test.mjs
+Aplicar exclusivamente en Desarrollo. Validación real del navegador pendiente.

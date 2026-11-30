@@ -29,7 +29,8 @@ import { pintarLotes, conectarLotes, asegurarLotes, lotesDeSesion, validarCabece
          validarLotesOrigen, confirmarNumeroRepetido, armarOTDeSesion, registrarOT,
          iniciarSesionLotes, numeroOcupadoEnCarpeta, guardarBorrador, borrarBorrador, fotoDeSesion,
          restaurarLotes, fijarAlCambiarSesion, cargarSesionDeOT, guardarEdicionOT,
-         aceptarNumeroNuevo } from './vista-ot-emitir.js';
+         aceptarNumeroNuevo, precargarLotesOT } from './vista-ot-emitir.js';
+import { parsearCorte } from './corte-pegado.js';
 import { proponerNumero, resolverNumeroAlGuardar, chipCarpeta, cablearChipsCarpeta } from './guardar-ot.js';
 import { normalizarNumero } from './numero-ot.js';
 import { fmtFecha, hoyLocalISO } from './fechas.js';
@@ -158,6 +159,8 @@ export function abrirCorteOT(onListo, previo){
 <div style="text-align:left">
   <label for="oteLote" style="display:block;margin-bottom:6px;font-weight:600">Lotes de origen: los que van al tanque</label>
   <input class="txt" id="oteLote" placeholder="Número de lote y Enter" style="width:100%;box-sizing:border-box">
+  <div class="ote-agregar"><button class="btn" type="button" id="ocPegarBtn" title="Cargar lotes y litros copiados de una planilla de Excel">📋 Pegar desde Excel</button></div>
+  <div id="ocPegar" style="display:none;margin-top:8px"></div>
   <div id="otePorLote" style="margin-top:12px;max-height:45vh;overflow:auto"></div>
 </div>`;
     if (paso === P_DESTINO) return campoTexto('ocCampo', achique ? 'Tanque pulmón' : 'Tanque destino', st.destino,
@@ -481,7 +484,7 @@ export function abrirCorteOT(onListo, previo){
     });
     $('ocSig').addEventListener('click', avanzar);
     for (const b of document.querySelectorAll('[data-padre]')) b.addEventListener('click', () => elegirPadre(b.dataset.padre));
-    if (paso === P_ORIGEN){ conectarLotes(); pintarLotes(); }
+    if (paso === P_ORIGEN){ conectarLotes(); pintarLotes(); cablearPegado(); }
     if (paso === P_ORDEN){
       $('ocNumero').addEventListener('input', () => { st.numeroTocado = true; });
       cablearChipsCarpeta($('ocNumero').parentElement, proponer);
@@ -563,6 +566,54 @@ export function abrirCorteOT(onListo, previo){
     }
     const foco = focoExtra || $('ocCampo') || $('oteLote') || $('ocNumero') || document.querySelector('#overlayBox [data-d]') || $('ocSig');
     if (foco){ foco.focus(); if (foco.select && foco.tagName === 'INPUT') foco.select(); }
+  }
+
+  /* "Pegar desde Excel": el texto se valida (corte-pegado.js), se muestra la
+   * vista previa y "Usar estas filas" carga los lotes de origen con sus litros
+   * (y vasija) en la misma sesion de lotes del asistente. No emite nada. */
+  function cablearPegado(){
+    const caja = $('ocPegar');
+    $('ocPegarBtn').addEventListener('click', () => {
+      caja.style.display = caja.style.display === 'none' ? '' : 'none';
+      if (caja.innerHTML) return;
+      caja.innerHTML = `<textarea class="txt" id="ocPegarTxt" rows="6" style="width:100%;box-sizing:border-box;font-family:monospace" aria-label="Filas pegadas desde Excel" placeholder="Pegá acá las filas (lote, litros, vasija opcional). Con o sin encabezado; separadas por tab, ; o ,"></textarea>
+<div id="ocPegarVista" style="margin:6px 0"></div>
+<div class="ote-agregar"><button class="btn" type="button" id="ocPegarUsar" disabled>Usar estas filas</button></div>`;
+      let ok = [];
+      const revisar = () => {
+        const r = parsearCorte($('ocPegarTxt').value, DATOS().lotes || [], DATOS().vasijas || []);
+        ok = r.filas.filter(f => f.ok);
+        const lis = r.filas.map(f => f.ok
+          ? `<li>✓ Lote <b>${esc(f.lote)}</b> · ${esc(f.litros.toLocaleString('es-AR'))} L${f.vasija ? ' · ' + esc(f.vasija) : ''}</li>`
+          : `<li class="msg err">✗ Fila ${esc(f.n)}: ${esc(f.error)}</li>`);
+        const cab = r.errores.filter(e => e.startsWith('Encabezado')).map(e => `<li class="msg err">✗ ${esc(e)}</li>`);
+        const items = cab.concat(lis);
+        $('ocPegarVista').innerHTML = (items.length ? `<ul style="list-style:none;padding:0;margin:0;text-align:left">${items.join('')}</ul>` : '')
+          + (ok.length ? `<div><b>Total: ${esc(r.total.toLocaleString('es-AR'))} L</b> en ${ok.length} lote(s)${r.errores.length ? ' · las filas con error no se cargan' : ''}</div>` : '');
+        $('ocPegarUsar').disabled = !ok.length;
+      };
+      $('ocPegarTxt').addEventListener('input', revisar);
+      $('ocPegarUsar').addEventListener('click', async () => {
+        $('ocPegarUsar').disabled = true;
+        precargarLotesOT(ok.map(f => f.lote));
+        await asegurarLotes();
+        for (const f of ok){
+          const l = lotesDeSesion().find(x => String(x.lote) === f.lote);
+          if (!l) continue;
+          if (f.vasija){
+            // La vasija pegada reemplaza el origen: solo ese tanque, con los litros del Excel.
+            l.modo_origen = 'detalle'; l.cantidad_barricas = null; l.tildados.clear();
+            for (const t of l.tanques) t.tildado = false;
+            const t = l.tanques.find(x => String(x.num) === f.vasija);
+            if (t){ t.tildado = true; t.litros = f.litros; }
+            else l.tanques.push({ num: f.vasija, litros: f.litros, tildado: true });
+          }
+          l.litros = f.litros; l.litrosManual = true;
+        }
+        pintarLotes();
+        avisar('Se cargaron ' + ok.length + ' lote(s) de origen. Revisalos y seguí como siempre.', { tipo: 'ok' });
+      });
+    });
   }
 
   function leer(){

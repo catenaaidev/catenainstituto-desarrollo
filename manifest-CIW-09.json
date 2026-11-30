@@ -1,0 +1,26 @@
+{
+  "public/vendimia/index.html": {
+    "before": "99c61ab90f512aecebfaabd5d79ee8c554b3fc4b6ffaa8bba2877aa9cb6fe180",
+    "after": "36668aaed9e69a83f864cc21b74643653a7edad86c3d9167582faa5f1668368b"
+  },
+  "public/vendimia/lote.js": {
+    "before": "1c7a92d3d5a83de5c11d77032e4dcbebc3ae9f5fd5ad425e4d5e77b65ed9acd1",
+    "after": "bebe30bde75be5dd9b1598aa7d7ca7219303a231005a8f5c48c7385e59df77a8"
+  },
+  "public/vendimia/libros-app.js": {
+    "before": "d13bf679fba021eb2997ba1c167046aa2d33d2ad4ae03ab97c308e23543363fb",
+    "after": "1fcc818d7dcb1c5165d7ea57e45045ef451376176df31043e4334b45f1acb1f1"
+  },
+  "public/vendimia/formularios-flujo.js": {
+    "before": "cf8f1c296b2e13c000d50c9d870a9599150deb4af8353981c1b39d797999b6bd",
+    "after": "e98bb217b2e38a729d51bc0f8ee8ea0102d120f05b85ce347e42394c982dd1cf"
+  },
+  "src/vendimia/flujo.ts": {
+    "before": "f0fc3afb4e7c12b773db981b68d8a97df617df1b1acc80f647df94a260872b1c",
+    "after": "0e20a537c32250f994899a2be59071aacb2a216b268bb44e09c865b90136f37a"
+  },
+  "test-local/vendimia-flujo-09.test.mjs": {
+    "before": null,
+    "after": "5b33cac084c5795148f0409ab2268a2be6e84373dd697ae8a46341adf0c02ff0"
+  }
+}

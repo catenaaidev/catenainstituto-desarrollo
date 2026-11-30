@@ -102,8 +102,8 @@ export function avisoBarril(lote, barril, barriles){
   const num = String(barril ?? '').trim();
   if (!num || !Array.isArray(barriles)) return '';
   const b = barriles.find(x => String(x && x.num || '').trim() === num);
-  if (!b) return `El barril ${num} no figura en el lote ${lote} en el Mapa de Barriles.`;
-  if (!barrilesLlenos([b]).length) return `El barril ${num} figura vacío en el Mapa de Barriles.`;
+  if (!b) return `El barril ${num} no figura en el lote ${lote} en el Inventario de barricas.`;
+  if (!barrilesLlenos([b]).length) return `El barril ${num} figura vacío en el Inventario de barricas.`;
   return '';
 }
 

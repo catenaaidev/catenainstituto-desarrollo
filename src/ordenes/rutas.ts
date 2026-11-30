@@ -8,6 +8,8 @@ import { emailDelUsuario, type Rol } from '../auth';
 import { json } from '../respuestas';
 import { resumenOrdenes, numerosDeDocumento, type ResumenOrden, type Fila } from './resumen';
 import { leerGuia, escribirGuia, problemaGuia, normalizarGuia, type Guia } from './guia';
+import { rutasOtras, resumenOtras, numerosOtras } from './otras';
+import { rutasImprimir } from './imprimir';
 import { problemaImpresa, guardarImpresa, leerImpresa, resumenImpresas, numerosImpresas, type Foto } from './impresas';
 
 /** La tabla de la guía (migración 0003) puede no existir todavía en un entorno
@@ -58,6 +60,12 @@ async function documentos(env: Env, mods: readonly (typeof FUENTES)[number][]): 
   return docs;
 }
 
+/** Números de la serie principal que no salen de los documentos: la guía numerada y las OT "otras". */
+async function numerosPrincipalExtra(env: Env): Promise<number[]> {
+  const [a, b] = await Promise.all([numerosImpresas(env), numerosOtras(env)]);
+  return [...a, ...b];
+}
+
 export async function rutasOrdenes(
   req: Request, env: Env, _ctx: ExecutionContext, sub: string,
 ): Promise<Response | null> {
@@ -69,8 +77,26 @@ export async function rutasOrdenes(
      * carpeta de OneDrive y solo se devuelven números. */
     const numeros = new Set<number>();
     for (const [m, doc] of await documentos(env, FUENTES)) for (const n of numerosDeDocumento(m as (typeof FUENTES)[number], doc, serie)) numeros.add(n);
-    if (serie === 'principal') for (const n of await numerosImpresas(env)) numeros.add(n);
+    if (serie === 'principal') for (const n of await numerosPrincipalExtra(env)) numeros.add(n);
     return json(200, { numeros: [...numeros].sort((a, b) => a - b) });
+  }
+
+  // OT "otras" (fraccionamientos, filtrado) e impresión: mismo permiso que la guía
+  // (rol en prensas o lotes; para cambiar, editor).
+  if (sub === '/otras' || sub.startsWith('/otras/') || sub === '/imprimir' || sub.startsWith('/imprimir/')) {
+    const modulos = await rolesDe(req, env);
+    const conRol = FUENTES.filter((m) => modulos[m]);
+    if (!conRol.length) return json(403, { error: 'sin_permiso', detalles: ['No tenés rol en Prensas ni en Lotes.'] });
+    const puedeEditar = conRol.some((m) => PESO[modulos[m]!] >= PESO.editor);
+    const email = (await emailDelUsuario(req, env)) || '';
+    if (sub.startsWith('/imprimir')) return rutasImprimir({ sub, req, env, email, puedeEditar });
+    const usados = async () => {
+      const set = new Set<number>();
+      for (const [m, doc] of await documentos(env, FUENTES)) for (const n of numerosDeDocumento(m as (typeof FUENTES)[number], doc, 'principal')) set.add(n);
+      for (const n of await numerosPrincipalExtra(env)) set.add(n);
+      return set;
+    };
+    return rutasOtras({ sub, req, env, email, puedeEditar, usados });
   }
 
   if (sub === '/guia/impresas') {
@@ -113,6 +139,7 @@ export async function rutasOrdenes(
       const docs = await documentos(env, conRol);
       const ordenes: ResumenOrden[] = [];
       for (const m of conRol) if (docs.has(m)) ordenes.push(...resumenOrdenes(m, docs.get(m)!));
+      ordenes.push(...await resumenOtras(env));
       return ordenes.filter((o) => o.estado === 'pendiente');
     };
 
@@ -153,9 +180,9 @@ export async function rutasOrdenes(
     return json(403, { error: 'sin_permiso', detalles: ['No tenés rol en Prensas ni en Lotes.'] });
   }
   const ordenes: ResumenOrden[] = [];
-  const [docs, impresas] = await Promise.all([documentos(env, conRol), resumenImpresas(env)]);
+  const [docs, impresas, otras] = await Promise.all([documentos(env, conRol), resumenImpresas(env), resumenOtras(env)]);
   for (const m of conRol) if (docs.has(m)) ordenes.push(...resumenOrdenes(m, docs.get(m)!));
-  ordenes.push(...impresas);
+  ordenes.push(...impresas, ...otras);
   ordenes.sort((a, b) => b.fecha.localeCompare(a.fecha) || b.numero.localeCompare(a.numero));
   return json(200, { modulos, ordenes });
 }
