@@ -235,7 +235,15 @@ export async function rutasFlujo(req: Request, env: Env, ctx: ExecutionContext, 
         });
         const faltan = CAMPOS_IDENTIFICACION.filter(k => !txt(L.info[k]));
         const padron = ((await env.DB.prepare("SELECT vasija FROM (SELECT vasija FROM vend_registros UNION SELECT vasija FROM vend_ot) WHERE vasija IS NOT NULL AND TRIM(vasija)<>'' ORDER BY vasija LIMIT 300").all()).results as Fila[]).map(x => String(x.vasija));
-        return r(200, { ...L, vasijas: vas, faltan, criterio: c, permisos: P, padron_vasijas: padron, ahora: ahora() });
+        // Análisis del módulo Lotes para el mismo número de lote (solo lectura), con el pH evaluado por el criterio.
+        const docLotes = await env.DB.prepare("SELECT json FROM documento WHERE modulo = ?").bind('lotes').first<{ json: string }>().catch(() => null);
+        const normalizarLote = (v: unknown) => v == null ? '' : String(v).trim(), clave = normalizarLote(L.ing.lote), natural = !!L.info.natural, variedad = L.info.variedad || L.ing.variedad;
+        let docA: unknown = []; try { docA = docLotes ? JSON.parse(docLotes.json).analisis ?? [] : []; } catch { docA = []; }
+        const analisisLotes = ((Array.isArray(docA) ? docA : []) as Fila[])
+          .filter(a => a && normalizarLote(a.lote) === clave)
+          .map(a => ({ fecha: txt(a.fecha_analisis, 40), vasija: txt(a.vasija ?? a.tanque, 80), ph: num(a.ph), at: num(a.at ?? a.acidez_total), brix: num(a.brix), az_red: num(a.az_red ?? a.azucares_reductores), so2_libre: num(a.so2_libre), evaluacion: num(a.ph) === null ? null : evaluarPh(c, variedad, 'mosto', num(a.ph), natural) }))
+          .sort((x, y) => String(y.fecha).localeCompare(String(x.fecha))).slice(0, 50);
+        return r(200, { ...L, vasijas: vas, faltan, analisis_lotes: analisisLotes, criterio: c, permisos: P, padron_vasijas: padron, ahora: ahora() });
       }
       if (ruta === 'ot' && rid) {
         const ot = await env.DB.prepare('SELECT * FROM vend_ot WHERE id=?').bind(rid).first<Fila>();

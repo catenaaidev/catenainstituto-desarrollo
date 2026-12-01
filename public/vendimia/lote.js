@@ -105,7 +105,7 @@ export function crearPanel({api, ciw, abrirDocumentos, ocultarDocumentos, avisar
   function vista() {
     switch (pestana) {
       case 'ingreso': return vistaIngreso();
-      case 'analisis': return vistaAnalisis();
+      case 'analisis': return [...vistaAnalisis(), bloqueLab()];
       case 'aprobacion': return vistaAprobacion();
       case 'correccion': return vistaCorreccion();
       case 'confirmacion': return vistaConfirmacion();
@@ -188,6 +188,17 @@ export function crearPanel({api, ciw, abrirDocumentos, ocultarDocumentos, avisar
     return f;
   }
 
+  // Análisis cargados en el módulo Lotes para este lote: solo lectura, con el pH contra el criterio.
+  function bloqueLab() {
+    const lista = L.analisis_lotes || [];
+    const fila = a => h('tr', {}, h('td', {}, a.fecha || '—'), h('td', {}, a.vasija || '—'),
+      h('td', {class: a.evaluacion ? 'v7-' + a.evaluacion.estado : '', title: a.evaluacion?.texto || ''}, a.ph ?? '—', a.evaluacion ? ' ' + ({verde: '✓ dentro', rojo: '✗ fuera', gris: '· sin criterio'}[a.evaluacion.estado] || '') : ''),
+      h('td', {}, a.at ?? '—'), h('td', {}, a.brix ?? '—'), h('td', {}, a.az_red ?? '—'), h('td', {}, a.so2_libre ?? '—'));
+    return h('article', {class: 'v7-card'}, h('h3', {}, 'Análisis cargados en Lotes'),
+      h('p', {class: 'muted'}, 'Lo que el laboratorio cargó en el módulo Lotes para el lote ' + (L.ing.lote || '') + '. El pH se compara con el criterio de mosto. Para usarlo en el flujo, cargalo como medición de esta vasija.'),
+      lista.length ? h('div', {class: 'tabla-scroll'}, h('table', {class: 'v7-tabla'}, h('thead', {}, h('tr', {}, ...['Fecha', 'Vasija', 'pH', 'AT', 'Brix', 'Az. red.', 'SO₂ libre'].map(t => h('th', {}, t)))), h('tbody', {}, ...lista.map(fila))))
+        : h('p', {class: 'muted'}, 'No hay análisis de este lote en el módulo Lotes.'));
+  }
   function vistaAnalisis() {
     const ini = inicialV(), out = [cabPaso('2','Análisis iniciales','Registrá los datos de pesada, vasija FA y laboratorio.')] ;
     if (!ini) {

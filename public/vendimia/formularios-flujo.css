@@ -10,3 +10,8 @@
 .v8-total{font-weight:650;background:#eef3f7;border-radius:8px;padding:14px}
 .v8-docs{display:grid;gap:8px}.v8-doc-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:white;border:1px solid #dfe3ea;border-radius:9px;padding:12px}.v8-doc-row>span{flex:1;min-width:180px}
 @media(max-width:700px){.v8-seccion{padding:12px}.v8-seccion .v7-campos{grid-template-columns:1fr}.v8-doc-row .ci-btn{flex:1;text-align:center}.v8-form{padding:8px 0}}
+
+/* pH de Lotes contra el criterio */
+.v7-verde{color:#1b7a3a;font-weight:600}
+.v7-rojo{color:#b3261e;font-weight:600}
+.v7-gris{color:#777}

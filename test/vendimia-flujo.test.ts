@@ -132,6 +132,17 @@ describe('Recorrido completo por lote y vasija', () => {
     expect(n.datos).toMatchObject({ cantidad: '130', unidad: 'g' });
   });
 
+  it('muestra los análisis del módulo Lotes del mismo lote con el pH evaluado', async () => {
+    const num = aa + '508';
+    pid = (await pedir('/precargas', { lote: num, campos: { variedad: 'Malbec' }, nuevo: true })).body.periodo_id;
+    const doc = { meta: { version: 1 }, lotes: [], movimientos: [], analisis: [{ lote: num + ' ', fecha_analisis: '2026-03-02', ph: 3.9, at: 5 }, { lote: num, fecha_analisis: '2026-03-03', ph: 3.5 }, { lote: '99999', ph: 3.2 }] };
+    await env.DB.prepare("INSERT INTO documento(modulo,json,version) VALUES('lotes',?,1) ON CONFLICT(modulo) DO UPDATE SET json=excluded.json").bind(JSON.stringify(doc)).run();
+    const a = (await lote()).analisis_lotes;
+    expect(a).toHaveLength(2);
+    expect(a[0]).toMatchObject({ fecha: '2026-03-03', ph: 3.5, evaluacion: { estado: 'verde' } });
+    expect(a[1].evaluacion.estado).toBe('rojo');
+  });
+
   it('las vasijas no se mezclan y el fin FA es estricto; descube solo tras validación técnica', async () => {
     await nuevo('502');
     await reg('T13', 'analisis_inicial', hace(6), { kg_recibidos: 500, merma: 10, ph: 3.5 });
