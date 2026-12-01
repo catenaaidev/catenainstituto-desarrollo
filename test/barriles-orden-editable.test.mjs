@@ -76,6 +76,13 @@ describe('lo que ya frenaba antes sigue frenando', () => {
     expect(escPuedeEditar(o, 'operario', AHORA).motivo).toBe('aplicada');
   });
 
+  it('la aplicada sola al guardar se corrige dentro de la ventana (se deshace y reaplica al guardar)', () => {
+    const auto = (min) => orden(min, { aplicado: { auto: true, cambios: [] }, marcas: { inventario: true } });
+    expect(escPuedeEditar(auto(1), 'operario', AHORA)).toEqual({ puede: true });
+    expect(escPuedeEditar(auto(ESC_MINUTOS_EDICION + 1), 'operario', AHORA).motivo).toBe('vencida');
+    expect(escPuedeEditar(auto(ESC_MINUTOS_EDICION + 1), 'programador', AHORA).puede).toBe(true);
+  });
+
   it('una orden marcada a mano se edita, pero avisando', () => {
     const o = orden(1, { marcas: { inventario: true } });
     expect(escPuedeEditar(o, 'operario', AHORA)).toEqual({ puede: true, aviso: 'marcada' });

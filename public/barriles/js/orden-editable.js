@@ -36,12 +36,15 @@
     if (!o) return { puede: false, motivo: 'no-existe' };
     // Aplicada va primero: frena a los dos roles, y explicarle al operario que
     // "pasaron 15 minutos" escondería que además hay que deshacerla.
-    if (o.aplicado) return { puede: false, motivo: 'aplicada' };
+    // La aplicada automáticamente al guardar se puede corregir dentro de la
+    // ventana: al guardar los cambios se deshace y se vuelve a aplicar sola.
+    if (o.aplicado && !o.aplicado.auto) return { puede: false, motivo: 'aplicada' };
     if (rolActual !== 'programador' && escMinutosDesde(o, ahora) > ESC_MINUTOS_EDICION)
       return { puede: false, motivo: 'vencida' };
     // Marcada a mano como pasada al inventario, pero sin cambios registrados: no
     // hay foto que romper, así que se edita — pero la marca puede quedar
     // diciendo algo que ya no es, y eso conviene preguntarlo antes.
+    if (o.aplicado && o.aplicado.auto) return { puede: true };
     if (o.marcas && o.marcas.inventario) return { puede: true, aviso: 'marcada' };
     return { puede: true };
   }

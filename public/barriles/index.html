@@ -6083,6 +6083,12 @@ async function escGuardar() {
         dlgInformar({ titulo: 'La orden ya no está', texto: 'La borraron desde otro dispositivo mientras la editabas.\n\nLo que cargaste sigue acá. Si lo querés conservar, tocá "Cancelar edición" y guardalo como orden nueva.' });
         return;
       }
+      // Si se había aplicado sola al guardar, se deshace y se vuelve a aplicar con los datos nuevos.
+      if (o.aplicado && o.aplicado.auto) {
+        const pd = planDeshacer(o, estado.inventario);
+        if (pd.quedan.length) { dlgInformar({ titulo: 'No se puede corregir', texto: 'Después de esta orden hubo otros cambios en ' + pd.quedan.map(q => q.num).join(', ') + '. Avisale al encargado.' }); return; }
+        invRevertirOrden(o); reindexar();
+      }
       const antes = camposDeOrden(o);
       o.fecha = fecha || hoyISO();
       o.ot = ot;
@@ -6092,9 +6098,11 @@ async function escGuardar() {
       // el mes se deduce de la fecha (escMesDe); dejar el viejo pegado mandaría la
       // orden al mes equivocado en el listado de trasegados
       delete o.mes;
+      const autoE = escAutoAplicar(o);
       guardar();
       escRecordarPendiente(o, antes);   // hasta que el servidor la confirme
       escMostrarResumen(o, true);
+      escAvisarAuto(autoE);
       escLimpiarSesion();
       escDibujarHistorial();
       return;
@@ -6108,9 +6116,11 @@ async function escGuardar() {
       codigos: escSesion.codigos.slice(),
     };
     estado.escaneos.push(orden);
+    const auto = escAutoAplicar(orden);
     guardar();
     escRecordarPendiente(orden, null);   // hasta que el servidor la confirme
     escMostrarResumen(orden);
+    escAvisarAuto(auto);
     escLimpiarSesion();
     escDibujarHistorial();
   } finally {
@@ -6282,7 +6292,7 @@ function escDibujarHistorial() {
       const m = escMarcasDe(o);
       const btnMarca = (cual, txt) => `<button class="btn marca ${m[cual] ? 'marca-on' : 'marca-off'}" onclick="escToggleMarca(${argJs(o.id)},${argJs(cual)})">${txt}</button>`;
       const celdaMarcas = verMarcas
-        ? `<td style="white-space:nowrap;">${btnMarca('lotes', 'Lotes')} ${btnMarca('inventario', 'Inventario')} ${btnMarca('sistema', 'Sistema')}</td>`
+        ? `<td style="white-space:nowrap;">${btnMarca('lotes', 'Lotes')} ${btnMarca('inventario', 'Inventario')}</td>`
         : '';
       const v = escPuedeEditar(o, rol);
       const vencida = (v.motivo === 'vencida');
@@ -6579,6 +6589,30 @@ function invCerrarAccion() {
   if (typeof refrescarListaInv === 'function') refrescarListaInv();
 }
 
+// Al guardar una orden de llenado o vaciado el inventario se actualiza solo:
+// llena o vacía los barriles según la orden. Lo que pide una decisión queda como
+// cartel, igual que antes. No se aplica sola si es de antes del corte, tiene
+// fecha futura o no es llenado/vaciado: esas siguen por el botón Inventario.
+function escAutoAplicar(o) {
+  if (soloLectura || !o || o.aplicado || (o.marcas && o.marcas.inventario)) return null;
+  const plan = planOrden(o, estado.inventario, hoyISO());
+  if (!plan.aplicable || plan.esFutura || invEsHistorica(o)) return null;
+  const hecho = invAplicarOrden(o);
+  if (!hecho) return null;
+  o.aplicado.auto = true;
+  hecho.hechos = o.aplicado.cambios.length;
+  o.marcas.sistema = true;   // la web es el sistema
+  reindexar();
+  if (typeof refrescarListaInv === 'function') refrescarListaInv();
+  return hecho;
+}
+function escAvisarAuto(plan) {
+  if (!plan) return;
+  const n = plan.hechos || 0;
+  const extra = [(plan.carteles || []).length ? plan.carteles.length + ' con cartel para decidir' : '', (plan.noAplicados || []).length ? plan.noAplicados.length + ' sin aplicar' : ''].filter(Boolean).join(' · ');
+  dlgAvisar('Inventario actualizado: ' + Math.max(0, n) + (plan.efecto === 'vaciado' ? ' barriles vaciados' : ' barriles llenados') + (extra ? ' (' + extra + ')' : '') + '.', { tipo: extra ? 'mal' : 'ok' });
+}
+
 function invConfirmarAplicar(id) {
   const o = (estado.escaneos || []).find(x => x.id === id);
   if (!o) return;
@@ -6631,6 +6665,12 @@ async function escBorrarOrden(id) {
       dlgAvisar('Esa orden ya no se puede borrar.', { tipo: 'mal' });
       escDibujarHistorial();
       return;
+    }
+    // Una orden que se aplicó sola al guardar devuelve los barriles a como estaban.
+    if (oViva.aplicado && oViva.aplicado.auto) {
+      const pd = planDeshacer(oViva, estado.inventario);
+      if (pd.quedan.length) { dlgInformar({ titulo: 'No se puede borrar', texto: 'Después de esta orden hubo otros cambios en ' + pd.quedan.map(q => q.num).join(', ') + '. Avisale al encargado.' }); return; }
+      invRevertirOrden(oViva); reindexar();
     }
     estado.escaneos = (estado.escaneos || []).filter(x => x.id !== id);
     guardar();
