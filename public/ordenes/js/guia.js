@@ -112,6 +112,14 @@ export function aplicar(guia, op, modulosVisibles){
       if (r.tipo === 'orden') return cambiar(g, op.id, x => ({ ...x, oculta: true }));
       return { ...g, renglones: g.renglones.filter(x => x.id !== op.id) };
     }
+    case 'reponer': {
+      // Deshacer un "quitar" de tarea o nota: vuelve a su lugar (o al final si la guía cambió).
+      if (g.renglones.some(r => r.id === op.id) || g.hechas.some(h => h.id === op.id)) return g;
+      const renglones = g.renglones.slice();
+      renglones.splice(Math.max(0, Math.min(Number.isInteger(op.lugar) ? op.lugar : renglones.length, renglones.length)), 0,
+        { id: op.id, tipo: op.tipo === 'nota' ? 'nota' : 'tarea', texto: String(op.texto ?? '').slice(0, MAX_TEXTO) });
+      return { ...g, renglones };
+    }
     case 'mostrar':
       return cambiar(g, op.id, r => r.tipo === 'orden' ? { ...r, oculta: false } : r);
     case 'hecha': {
@@ -134,6 +142,18 @@ export function aplicar(guia, op, modulosVisibles){
       return g;
   }
 }
+
+/** La operación que deshace quitar el renglón `id` de `guia` (null si no está).
+ *  Una orden solo se oculta (se muestra de nuevo); una tarea o nota se repone en su lugar. */
+export function opDeshacerQuitar(guia, id){
+  const renglones = (guia && guia.renglones) || [];
+  const lugar = renglones.findIndex(r => r.id === id);
+  const r = renglones[lugar];
+  if (!r) return null;
+  return r.tipo === 'orden' ? { op: 'mostrar', id } : { op: 'reponer', id, tipo: r.tipo, texto: r.texto || '', lugar };
+}
+/** El aviso al quitar, para decir qué se quitó. */
+export const avisoQuitar = r => !r ? 'Quitado' : r.tipo === 'orden' ? 'Orden oculta de la guía' : r.tipo === 'nota' ? 'Nota quitada' : 'Tarea quitada';
 
 export function podarHechas(guia, ahoraISO){
   const corte = Date.parse(ahoraISO) - SIETE_DIAS;

@@ -15,8 +15,9 @@ test('Inventario: visible al lado de Reporte, y solo con rol de origen',()=>{
 test('Catalogo: no inventa permisos, y barriles distingue admin y consulta',()=>{
  assert.deepEqual(inventarios({prensas:'admin'}),[]);
  const hrefBarricas = m => inventarios(m).find(x => x.id === 'barriles').href;
- assert.equal(hrefBarricas({barriles:'lector'}),'/barriles/#consulta');
- assert.equal(hrefBarricas({barriles:'editor'}),'/barriles/#consulta');
+ // Decisión 2026-12-01: el operario (lector/editor) llega al inicio de Barricas con sus tareas.
+ assert.equal(hrefBarricas({barriles:'lector'}),'/barriles/');
+ assert.equal(hrefBarricas({barriles:'editor'}),'/barriles/');
  assert.equal(hrefBarricas({barriles:'admin'}),'/barriles/#inventario');
  // Además del hub: QR de vasijas (Lotes o Barriles), Insumos secos (Lotes) y Etiquetas (Barriles).
  assert.deepEqual(inventarios({lotes:'admin'}).map(x=>x.id),['tanques','padron','qr','insumos']);

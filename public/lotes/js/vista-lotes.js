@@ -16,7 +16,8 @@ import { CAPACIDADES, resumenEnvases, contarEnvases,
 import { litrosDelLote, faltanteDeLote } from './mermas.js';
 import { crearFiltroLlenado } from './filtro-llenado.js';
 import { fmtFecha } from './fechas.js';
-import { PASOS, armarHijo, validarNumeroLote, ordenarConFijos,
+import { coincideLote, filtrarConResaltados } from './ux-clics.js';
+import { PASOS, armarHijo, validarNumeroLote,
          movimientoHijo, siguienteLote, pasosLoteCompleto, copiarIdentificacion, normalizarCamposLote } from './lote-nuevo.js';
 import { visible, montarSelectorAnios } from './selector-anios.js';
 import { avisar, confirmar } from './dialogos.js';
@@ -591,11 +592,12 @@ export function renderLotes(){
 
   /* Selector de años: lo de un año apagado no se dibuja (los fijos recien
    * creados igual van arriba, ver ordenarConFijos). */
-  rows = rows.filter(l => visible(l.lote));
-
-  if (q) rows = rows.filter(l => String(l.lote||'').toLowerCase().includes(q));
-  rows = rows.filter(l => pasaMulti(l, _descLotes));
-  if (fltLlenado) rows = rows.filter(l => fltLlenado.pasa(l));
+  const resaltados = resaltadosVivos();
+  const esNuevo = l => resaltados.has(lotesArr[l._origIdx]);
+  rows = filtrarConResaltados(rows, esNuevo, l => visible(l.lote)
+    && (!q || coincideLote(l, q))
+    && pasaMulti(l, _descLotes)
+    && (!fltLlenado || fltLlenado.pasa(l)));
 
   // Sort: etapa usa _etapa_ord y envases ordena por CANTIDAD de envases (no
   // por litros: para eso ya esta la columna Litros Actuales)
@@ -606,14 +608,10 @@ export function renderLotes(){
 
   const t = $('tLotes');
   // _rows apunta a los objetos originales en DATOS().lotes para que la edicion inline funcione.
-  // Los lotes recien creados van arriba, pasen o no los filtros, hasta que se
-  // aprieta Ordenar (ver "lotes fijados arriba" mas abajo).
-  const enriquecido = new Map(rows.map(r => [lotesArr[r._origIdx], r]));
-  const fijos = fijosVivos();
-  t._rows = ordenarConFijos(rows.map(r => lotesArr[r._origIdx]), fijos);
-  const esFijo = new Set(fijos);
-  rows = t._rows.map(o => enriquecido.get(o)
-    || { ...o, _etapa: o.etapa || '' });   // fijo que el filtro habia dejado afuera
+  // Un lote recien creado va en su lugar (segun el orden elegido), resaltado unos
+  // segundos, pase o no los filtros (ver "lotes recien creados" mas abajo).
+  t._rows = rows.map(r => lotesArr[r._origIdx]);
+  const esFijo = resaltados;
 
   /* encabezados: fila de bandas (fila 1 del Excel) + fila de columnas.
    * Las th de banda NO llevan data-k, y por eso geo() en grilla.js las ignora
@@ -779,7 +777,6 @@ export function renderLotes(){
       if (c.ro) return;          // solo lectura: no se escribe nunca
       o[el.dataset.k] = c.num ? num(el.value) : (el.value===''?null:el.value);
       markDirty();
-      if (el.dataset.k === 'lote') guardarFijos();   // un fijo renombrado sigue fijo
     });
     t.addEventListener('change', e => {
       const el = e.target.closest('select.cell'); if(!el) return;
@@ -828,8 +825,7 @@ export function renderLotes(){
           return;
         }
         DATOS().lotes.splice(DATOS().lotes.indexOf(vivo), 1);
-        _fijos = _fijos.filter(x => x !== o && x !== vivo);
-        guardarFijos();
+        _resaltados.delete(o); _resaltados.delete(vivo);
         markDirty();
         refrescarOpcionesFiltros();   // el lote borrado sale de las casillas
         invalidarDashMap();
@@ -841,7 +837,6 @@ export function renderLotes(){
 
   const totalAnios = DATOS().lotes.filter(l => visible(l.lote)).length;
   $('lotesCount').textContent = rows.length + ' / ' + totalAnios + ' lotes';
-  pintarBotonOrdenar(fijos.length);
   /* Grilla tipo planilla. El adaptador se arma en cada render porque t._rows
      cambia; activarGrilla es idempotente y restaura la seleccion por identidad. */
   const adaptador = adaptadorCols(t, COLS_LOTES, markDirty);
@@ -948,66 +943,43 @@ function _filaMedidoraLotes(lotes, bandas, colsDe){
 export function ajustarAnchosLotes(){ anchosLotes.autoajustarTodas(); }
 export function resetAnchosLotes(){ anchosLotes.restablecer(); }
 
-/* --- lotes fijados arriba ---
- * Un lote recien creado (desde el asistente o como hijo) queda arriba de la
- * tabla, aunque se ordene por otra columna o se filtre, hasta que se aprieta
- * "Ordenar". Asi se lo puede ir completando sin que salte de lugar.
- *
- * Es una preferencia de pantalla de cada persona, como el colapsado de
- * columnas: vive en localStorage y no en los datos, asi que los demas usuarios
- * ven la tabla ordenada normal. En memoria se guardan los OBJETOS (sobreviven a
- * un cambio del numero de lote); en el storage, los numeros, que es lo unico
- * que sobrevive a recargar la pagina. fijosVivos() los vuelve a enlazar. */
-const CLAVE_FIJOS = 'lotes_fijos_arriba';
-let _fijos = [];   // objetos de DATOS().lotes, en orden de creacion
+/* --- lotes recien creados ---
+ * Un lote nuevo (asistente, hijo o el que crea una OT) se ubica en su lugar
+ * segun el orden de la tabla, se resalta unos segundos y se lleva la vista hasta
+ * ahi. No queda fijo arriba ni hace falta tocar "Ordenar". Sigue a la vista
+ * aunque el filtro (p. ej. Llenado, porque nace en 0 litros) lo esconda, hasta
+ * que se apaga el resaltado. Es solo de pantalla: no se guarda. */
+const RESALTE_MS = 8000;
+const _resaltados = new Map();   // objeto de DATOS().lotes -> instante en que se apaga
+let _temporizador = null;
 
-function leerClavesFijas(){
-  try {
-    const arr = JSON.parse(localStorage.getItem(CLAVE_FIJOS) || '[]');
-    return Array.isArray(arr) ? arr.map(String) : [];
-  } catch(e){ return []; }
+function resaltadosVivos(){
+  const ahora = Date.now();
+  const vivos = new Set(DATOS().lotes);
+  for (const [o, hasta] of _resaltados) if (hasta <= ahora || !vivos.has(o)) _resaltados.delete(o);
+  return new Set(_resaltados.keys());
 }
 
-function guardarFijos(){
-  try {
-    if (_fijos.length)
-      localStorage.setItem(CLAVE_FIJOS, JSON.stringify(_fijos.map(o => String(o.lote ?? ''))));
-    else localStorage.removeItem(CLAVE_FIJOS);
-  } catch(e){}
-}
-
-/* Los fijos que siguen existiendo en DATOS().lotes. Si los datos se recargaron
- * (se recargo la pagina, o llego una version nueva del servidor) los objetos
- * son otros y se vuelven a buscar por numero de lote. */
-function fijosVivos(){
-  const lotes = DATOS().lotes;
-  const vivos = new Set(lotes);
-  if (_fijos.length && _fijos.every(o => vivos.has(o))) return _fijos;
-  const claves = _fijos.length ? _fijos.map(o => String(o.lote ?? '')) : leerClavesFijas();
-  _fijos = claves.map(k => lotes.find(l => String(l.lote ?? '') === k)).filter(Boolean);
-  return _fijos;
-}
-
-/* Exportada: el lote que crea la OT de Corte (vista-ot-corte.js) tambien
- * queda fijo arriba. */
+/* Exportada: los lotes que crean las OT (corte, trasiego, confirmar) tambien se
+ * resaltan. */
 export function fijar(o){
-  _fijos = fijosVivos().filter(x => x !== o).concat([o]);
-  guardarFijos();
+  _resaltados.set(o, Date.now() + RESALTE_MS);
+  clearTimeout(_temporizador);
+  _temporizador = setTimeout(() => { if (DATOS()) renderLotes(); }, RESALTE_MS + 50);
 }
 
-function pintarBotonOrdenar(n){
-  const b = $('btnOrdenarLotes');
-  if (!b) return;
-  b.style.display = n ? '' : 'none';
-  b.textContent = `↕ Ordenar (${n} nuevo${n > 1 ? 's' : ''})`;
+/* Lleva la vista hasta el lote resaltado (la tabla es virtual: la fila puede no
+ * estar en el DOM). */
+function mostrarResaltado(o){
+  const t = $('tLotes');
+  const i = t && t._rows ? t._rows.indexOf(o) : -1;
+  const cont = t && t.closest('.scroll');
+  if (i < 0 || !cont || !cont._virtual) return;
+  cont._virtual.irA(i);
 }
 
-/* Suelta los fijos: la tabla vuelve a su orden normal. */
-export function ordenarLotes(){
-  _fijos = [];
-  guardarFijos();
-  renderLotes();
-}
+/* Compatibilidad: ya no hay lotes fijos que soltar. */
+export function ordenarLotes(){ renderLotes(); }
 
 /* --- asistente de lote nuevo / lote hijo ---
  * Pregunta los datos minimos de a uno (PASOS en lote-nuevo.js). Sin `padre`
@@ -1110,13 +1082,11 @@ function abrirAsistente(padre){
     markDirty();
     cerrarOverlay();
     refrescarOpcionesFiltros();   // para que el lote nuevo se pueda tildar
-    /* Los fijos van arriba de todo: con la tabla virtual, si se estaba abajo,
-     * la fila nueva ni siquiera estaria en el DOM para darle el foco. */
-    const cont = $('tLotes').closest('.scroll');
-    if (cont) cont.scrollTop = 0;
     renderLotes();
-    // foco en la primera celda del nuevo lote: los fijos van arriba de todo
-    const inp = $('tLotes').querySelector('input.cell[data-row="0"]');
+    // La vista va hasta el lote nuevo (en su lugar del orden) y su primera celda toma el foco.
+    mostrarResaltado(base);
+    const fila = ($('tLotes')._rows || []).indexOf(base);
+    const inp = fila >= 0 && $('tLotes').querySelector('input.cell[data-row="' + fila + '"]');
     if (inp) inp.focus();
   }
 
@@ -1181,8 +1151,10 @@ export function agregarLote(){
       nuevo.litros_actuales = litrosDelLote(nuevo, DATOS().mermas);
       guardando = true; $('asisSig').disabled = true;
       DATOS().lotes.unshift(nuevo); montarSelectorAnios(DATOS().lotes); fijar(nuevo); markDirty(); cerrarOverlay(); refrescarOpcionesFiltros();
-      const cont = $('tLotes').closest('.scroll'); if(cont) cont.scrollTop=0; renderLotes();
-      $('tLotes').querySelector('input.cell[data-row="0"]')?.focus();
+      renderLotes();
+      mostrarResaltado(nuevo);
+      const fila = ($('tLotes')._rows || []).indexOf(nuevo);
+      if (fila >= 0) $('tLotes').querySelector('input.cell[data-row="' + fila + '"]')?.focus();
     };
   }
   pintar();

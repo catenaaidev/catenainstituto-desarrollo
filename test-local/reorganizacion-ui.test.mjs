@@ -9,7 +9,7 @@ import '../public/shared/barra.js';
 const leer = f => readFileSync(f,'utf8').replace(/\r\n/g,'\n');
 const {html,centroDeVista}=globalThis.CIBarra;
 test('Inicio sin accesos rápidos, con Inventario según roles originales',()=>{
- const s=leer('public/index.html');assert.doesNotMatch(s,/id="rapidas"|const rapidas =/);assert.match(s,/id: 'inventario', nombre: 'Inventario'/);assert.match(s,/m.id === 'inventario' \? \['barriles', 'lotes'\]/);
+ const s=leer('public/index.html');/* Decisión 2026-12-01: el inicio vuelve a tener accesos rápidos (menos clics). */assert.match(s,/id="rapidas"/);assert.match(s,/id: 'inventario', nombre: 'Inventario'/);assert.match(s,/m.id === 'inventario' \? \['barriles', 'lotes'\]/);
 });
 test('La barra identifica Órdenes de trabajo e Inventario, no concede permisos',()=>{
  const modulos={lotes:'editor',barriles:'admin',prensas:'lector'};
@@ -33,7 +33,7 @@ test('Lotes: las vistas retiradas del menú se abren en el centro correcto por r
 });
 test('Barriles: cinco botones, inventario centralizado y las dos vistas originales permanecen',()=>{
  const s=leer('public/barriles/index.html'); const portada=s.match(/<div class="ini-grandes">[\s\S]*?<\/div>\s*<div class="ini-chicos">/)[0];
- assert.equal((portada.match(/class="ini-boton/g)||[]).length,5); assert.doesNotMatch(portada,/data-op="consulta"/);assert.match(s,/id="panel-consulta"/);assert.match(s,/id="panel-inventario"/);assert.equal(inventarios({barriles:'admin'})[0].href,'/barriles/#inventario');assert.equal(inventarios({barriles:'lector'})[0].href,'/barriles/#consulta');
+ assert.equal((portada.match(/class="ini-boton/g)||[]).length,5); assert.doesNotMatch(portada,/data-op="consulta"/);assert.match(s,/id="panel-consulta"/);assert.match(s,/id="panel-inventario"/);assert.equal(inventarios({barriles:'admin'})[0].href,'/barriles/#inventario');/* Decisión 2026-12-01: el operario llega al inicio con sus tareas. */assert.equal(inventarios({barriles:'lector'})[0].href,'/barriles/');
 });
 test('Hojas de impresión de Lotes y Barriles idénticas a fixtures originales',()=>{
  assert.deepEqual(reglasDePapel(leer('public/lotes/index.html')),JSON.parse(leer('test/fixtures/lotes-papel.json')));

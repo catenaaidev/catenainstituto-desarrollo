@@ -351,7 +351,9 @@ if (new URLSearchParams(location.search).get('orden')){
    * vencido. Un lote nuevo arranca en 0 litros y quedaria atenuado por
    * tr.vacio justo cuando se lo esta completando: se lo deja opaco. */
   #tLotes tr.nuevo{opacity:1}
-  #tLotes tr.nuevo td{border-top:2px solid var(--ver-info);border-bottom:2px solid var(--ver-info)}
+  #tLotes tr.nuevo td{border-top:2px solid var(--ver-info);border-bottom:2px solid var(--ver-info);animation:lote-nuevo 8s ease-out 1}
+  @keyframes lote-nuevo{0%,60%{background:rgba(90,23,36,.14)}100%{background:transparent}}
+  @media (prefers-reduced-motion:reduce){#tLotes tr.nuevo td{animation:none}}
   .btn-hijo{background:none;border:1px solid var(--line);border-radius:6px;color:var(--info);
     cursor:pointer;font-size:12px;padding:1px 8px;white-space:nowrap}
   .btn-hijo:hover{border-color:var(--accent);color:var(--accent)}
@@ -692,6 +694,8 @@ if (new URLSearchParams(location.search).get('orden')){
   .ocg-fila .spacer{flex:1}
   .oh-guardada{display:flex;flex-direction:column;gap:6px;padding:8px 0}
   .oh-guardada .oh-botones{display:flex;gap:8px;flex-wrap:wrap}
+  .oh-sep{flex:0 0 28px}
+  button.btn.danger{background:#fff}
   .so2-result-box{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:14px 16px;display:flex;flex-direction:column;gap:4px}
   .so2-result-box .so2-val{font-family:var(--serif);font-size:28px;font-weight:500;line-height:1.1}
   .so2-result-box .so2-lbl{font-size:12px;text-transform:uppercase;letter-spacing:1.4px;color:var(--muted)}
@@ -1125,7 +1129,7 @@ if (new URLSearchParams(location.search).get('orden')){
 .app-barra .marca{font-family:var(--serif);font-size:27px;font-weight:500;line-height:1;letter-spacing:.2px}
 .app-barra .right{margin-left:auto;display:flex;align-items:center;gap:14px;min-width:0}
 .buscar-lote{display:flex;align-items:center}
-.buscar-lote input.txt{width:150px;padding:6px 9px}
+.buscar-lote input.txt{width:230px;padding:6px 9px}
 .ci-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .tabs{display:flex;align-items:center;gap:2px}
 .tabs button[data-v],.mas-btn{background:transparent;border:none;color:var(--muted);padding:6px 11px;cursor:pointer;font-size:13.5px;font-weight:500;font-family:var(--sans);border-radius:2px;white-space:nowrap}
@@ -1941,7 +1945,7 @@ html.modo-ordenes-cargando #tabs,html.modo-ordenes-cargando .view{visibility:hid
   </nav>
   <form class="buscar-lote" id="buscarLote" role="search" autocomplete="off">
     <label for="buscarLoteNum" class="ci-sr">Buscar lote</label>
-    <input id="buscarLoteNum" class="txt" type="text" inputmode="numeric" enterkeyhint="go" placeholder="Buscar lote" list="buscarLoteLista">
+    <input id="buscarLoteNum" class="txt" type="text" enterkeyhint="go" placeholder="Buscar lote, variedad, vasija…" title="Número de lote, ID/nombre, variedad o vasija actual" list="buscarLoteLista">
     <datalist id="buscarLoteLista"></datalist>
   </form>
   <div class="right">
@@ -1958,12 +1962,12 @@ html.modo-ordenes-cargando #tabs,html.modo-ordenes-cargando .view{visibility:hid
 
 <div id="ciwCentroNav" class="modo-ordenes-banda" hidden aria-label="Secciones centralizadas">
   <a data-centro="ordenes" href="/ordenes/">← Órdenes de trabajo</a>
-  <a data-centro="ordenes" data-editar="ordenes" href="/ordenes/?v=nueva">Nueva orden</a>
+  <a data-centro="ordenes" data-editar="ordenes" href="/ordenes/?v=nueva">Nueva OT</a>
   <a data-centro="ordenes" href="/ordenes/?v=pendientes">Pendientes</a>
   <a data-centro="ordenes" href="/ordenes/?v=historial">Historial</a>
   <a data-centro="ordenes" href="/ordenes/?v=guia">Guía de trabajos</a>
   <a data-centro="ordenes" data-vista="movimientos" href="/lotes/#movimientos">Movimientos</a>
-  <a data-centro="ordenes" data-vista="so2" href="/lotes/#so2">Correcciones</a>
+  <a data-centro="ordenes" data-vista="so2" href="/lotes/#so2">Registro de correcciones hechas</a>
   <a data-centro="inventario" href="/inventario/">← Inventario</a>
   <a data-centro="inventario" data-vista="inventario-tanques" href="/lotes/#inventario-tanques">Tanques y vasijas fijas</a>
   <a data-centro="inventario" data-vista="inventario-vasijas" href="/lotes/#inventario-vasijas">Padrón y cubicaciones</a>
@@ -1973,7 +1977,7 @@ html.modo-ordenes-cargando #tabs,html.modo-ordenes-cargando .view{visibility:hid
 <main>
   <!-- Sub-pestañas de Correcciones: se muestra solo en ese grupo (nucleo.js mostrarTab) -->
   <div class="corr-sub" id="corrSub" role="radiogroup" aria-label="Vista de Correcciones" hidden>
-    <button type="button" data-sub="so2" role="radio" aria-checked="false">Registro de corrección de SO₂</button>
+    <button type="button" data-sub="so2" role="radio" aria-checked="false">Registro de correcciones hechas</button>
     <button type="button" data-sub="agregados" role="radio" aria-checked="false">Otros agregados</button>
   </div>
   <div class="corr-sub" id="analisisSub" role="group" aria-label="Opciones de Análisis" hidden>
@@ -2099,7 +2103,7 @@ html.modo-ordenes-cargando #tabs,html.modo-ordenes-cargando .view{visibility:hid
   <!-- LOTES -->
   <section class="view active" id="tab-lotes">
     <div class="toolbar">
-      <input class="txt" id="buscaLotes" inputmode="numeric" placeholder="Buscar por lote…" style="min-width:180px">
+      <input class="txt" id="buscaLotes" placeholder="Buscar lote, ID, variedad o vasija…" title="Número de lote, ID/nombre, variedad o vasija actual" style="min-width:180px">
       <!-- Los filtros de casillas NO están acá: cada uno vive en el embudo ▾ de
            la cabecera de su columna, como en Excel (initFiltrosLotes los monta
            en modo anclado). El de Llenado sí se queda en la toolbar: son tres
@@ -2119,10 +2123,6 @@ html.modo-ordenes-cargando #tabs,html.modo-ordenes-cargando .view{visibility:hid
         title="Volver al ancho automático de las columnas">↩ Anchos originales</button>
       <span class="tag" id="lotesCount"></span>
       <div class="spacer"></div>
-      <!-- Ordenar: suelta los lotes recien creados, que quedan fijos arriba de
-           la tabla hasta apretarlo. Lo muestra vista-lotes.js solo cuando hay. -->
-      <button class="btn" id="btnOrdenarLotes" style="display:none"
-        title="Los lotes nuevos quedan arriba de todo hasta que ordenás la tabla">↕ Ordenar</button>
       <button class="btn" id="btnAddLote">➕ Nuevo lote</button>
     </div>
     <div class="legend-inline">
@@ -2147,7 +2147,7 @@ html.modo-ordenes-cargando #tabs,html.modo-ordenes-cargando .view{visibility:hid
   <!-- CARGAR ANÁLISIS -->
   <section class="view" id="tab-cargar">
     <div class="card">
-      <h2>Cargar análisis desde Excel / CSV</h2>
+      <h2>Pegar varias filas desde Excel / CSV</h2>
       <p style="color:var(--muted);font-size:13px;margin:-6px 0 14px">
         Copiá las filas desde Excel (Ctrl+C) y pegá en el área de abajo. El separador puede ser tab (Excel por defecto) o coma (CSV).
         Los números con coma decimal se aceptan (ej: 3,22).

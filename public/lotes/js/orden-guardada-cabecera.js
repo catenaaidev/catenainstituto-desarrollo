@@ -34,9 +34,10 @@ export function htmlCabeceraOrden(orden, { puedeEditar } = {}){
     botones.push('<button class="btn primary" data-oha="ejecutar" data-orden-id="' + escA(orden.id) + '">✔ Marcar ejecutada</button>');
   }
   if (acc.editar) botones.push('<button class="btn" data-oha="editar" data-orden-id="' + escA(orden.id) + '" title="Volver a la hoja con estos datos; al imprimir reemplaza esta orden">✎ Editar</button>');
-  // Eliminar = anular: queda en Historial con quien y cuando (el PDF ya esta en la carpeta).
-  if (acc.eliminar) botones.push('<button class="btn danger" data-oha="anular" data-orden-id="' + escA(orden.id) + '" title="Se anula y pasa al Historial">🗑 Eliminar</button>');
   botones.push('<button class="btn" data-oha="reimprimir" data-orden-id="' + escA(orden.id) + '">🖨 Reimprimir</button>');
+  // Lo destructivo dice lo que hace (anula, no borra: queda en el Historial con
+  // quien y cuando; el PDF ya esta en la carpeta), va al final, separado y en rojo.
+  if (acc.eliminar) botones.push('<span class="oh-sep" aria-hidden="true"></span><button class="btn danger" data-oha="anular" data-orden-id="' + escA(orden.id) + '" title="La orden queda en el Historial como anulada (no se borra)">✕ Anular orden</button>');
 
   const aviso = (orden.tipo === 'agregados' && pendiente)
     ? '<div style="color:var(--muted)">Al marcarla ejecutada se anotan en Análisis las dosis de este papel.</div>'

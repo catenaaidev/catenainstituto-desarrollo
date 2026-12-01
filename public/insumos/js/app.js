@@ -55,15 +55,93 @@
   }
 
   /* ---------- Ventana modal ---------- */
+  var snapModal = {}, turnoModal = 0;
+  function valoresModal() {
+    var v = {};
+    Array.prototype.forEach.call($('caja').querySelectorAll('input, select, textarea'), function (el, n) {
+      if (el.type === 'hidden' || el.type === 'button' || el.type === 'submit') return;
+      v[el.id || el.name || ('campo' + n)] = el.type === 'checkbox' ? String(el.checked) : el.value;
+    });
+    return v;
+  }
   function abrir(html) {
+    turnoModal++;
     $('caja').innerHTML = html;
     $('modal').classList.add('abierto');
+    snapModal = valoresModal();
     var f = $('caja').querySelector('[data-foco]');
     if (f) f.focus();
   }
   function cerrar() { if ($('caja').dataset.guardando === '1') return; $('modal').classList.remove('abierto'); $('caja').innerHTML = ''; $('caja').onclick = null; }
-  $('modal').addEventListener('click', function (e) { if (e.target === $('modal')) cerrar(); });
-  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') cerrar(); });
+
+  /* Pregunta dentro del mismo diálogo (sin tapar ni vaciar el formulario). Devuelve true si
+     la persona elige "si". Esc y el botón "no" responden que no; el foco arranca en "no". */
+  function confirmarEnDialogo(texto, si, no) {
+    return new Promise(function (resolver) {
+      var viejo = $('conf-dlg');
+      if (viejo) viejo.remove();
+      var d = document.createElement('div');
+      d.id = 'conf-dlg';
+      d.setAttribute('role', 'alertdialog');
+      d.style.cssText = 'margin-top:14px;padding:12px;border:2px solid var(--nook);background:var(--nook-tinte)';
+      d.innerHTML = '<p style="margin:0 0 10px;font-weight:600">' + esc(texto) + '</p>' +
+        '<div class="pie" style="margin-top:0"><button type="button" class="ci-btn" data-r="no">' + esc(no) + '</button>' +
+        '<button type="button" class="ci-btn primario" data-r="si">' + esc(si) + '</button></div>';
+      $('caja').appendChild(d);
+      function fin(v) { document.removeEventListener('keydown', tecla, true); d.remove(); resolver(v); }
+      function tecla(e) { if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); fin(false); } }
+      document.addEventListener('keydown', tecla, true);
+      d.addEventListener('click', function (e) { var b = e.target.closest('button[data-r]'); if (b) fin(b.dataset.r === 'si'); });
+      d.querySelector('[data-r="no"]').focus();
+    });
+  }
+  // Clic afuera o Esc: si hay datos tipeados, antes de perderlos se pregunta.
+  async function pedirCerrar() {
+    if (!$('modal').classList.contains('abierto') || $('caja').dataset.guardando === '1' || $('conf-dlg')) return;
+    var turno = turnoModal;
+    if (InsumosOT.hayDatosSinGuardar(snapModal, valoresModal())) {
+      var descartar = await confirmarEnDialogo('Tenés datos sin guardar. Si cerrás, se pierden.', 'Descartar', 'Seguir editando');
+      if (!descartar || turno !== turnoModal) return;
+    }
+    cerrar();
+  }
+  $('modal').addEventListener('click', function (e) { if (e.target === $('modal')) pedirCerrar(); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') pedirCerrar(); });
+
+  /* ---------- Órdenes de trabajo (sugerencias de OT) ---------- */
+  // Mismo origen que Barriles: GET /ordenes/api/lista. Sin acceso o sin red queda null
+  // y la OT es texto libre.
+  var ordenes = null, ordenesTs = 0, ordenesEnCurso = null;
+  function cargarOrdenes() {
+    if (ordenesEnCurso) return ordenesEnCurso;
+    if (ordenes && Date.now() - ordenesTs < 300000) return Promise.resolve(ordenes);
+    ordenesEnCurso = (async function () {
+      try {
+        var r = await fetch('/ordenes/api/lista', { cache: 'no-store' });
+        if (r.ok) { var j = await r.json(); ordenes = Array.isArray(j.ordenes) ? j.ordenes : null; ordenesTs = Date.now(); }
+        else ordenes = null;
+      } catch (e) { ordenes = null; }
+      ordenesEnCurso = null;
+      return ordenes;
+    })();
+    return ordenesEnCurso;
+  }
+  function pintarSugerenciasOT() {
+    var dl = $('m-ot-lista');
+    if (!dl) return;
+    dl.innerHTML = InsumosOT.otSugerencias(ordenes).map(function (o) {
+      var det = [o.fecha, o.tipo, (o.lotes || []).length ? 'lote ' + o.lotes.join(', ') : ''].filter(Boolean).join(' · ');
+      return '<option value="' + esc(o.numero) + '" label="' + esc(det) + '"></option>';
+    }).join('');
+  }
+
+  /* Dejar todo listo para el siguiente envase: con lector USB el cursor vuelve al casillero;
+     con cámara se reactiva (el permiso ya está dado). */
+  function listoParaSiguiente() {
+    if (vista !== 'escanear' || $('modal').classList.contains('abierto')) return;
+    if (HAY_DETECTOR) activarCamara();
+    else if ($('codigo')) { $('codigo').value = ''; $('codigo').focus(); }
+  }
 
   /* ---------- Datos ---------- */
   async function cargarCatalogo() {
@@ -264,18 +342,27 @@
       '<div class="ci-campo"><label for="m-cant">' + (tipo === 'ajuste' ? 'Cantidad contada (' + esc(i.unidad) + ')' : 'Cantidad (' + esc(i.unidad) + ')') + '</label>' +
       '<input type="number" id="m-cant" inputmode="decimal" step="any" min="0" required data-foco></div>' +
       (tipo === 'ingreso' ? '<div class="ci-campo"><label for="m-lote">Lote del proveedor (opcional)</label><input type="text" id="m-lote" maxlength="100"></div>' : '') +
-      (tipo === 'egreso' ? '<div class="ci-campo"><label for="m-ot">N° de OT (opcional)</label><input type="text" id="m-ot" maxlength="60"></div>' : '') +
+      (tipo === 'egreso' ? '<div class="ci-campo"><label for="m-ot">N° de OT (opcional)</label><input type="text" id="m-ot" maxlength="60" list="m-ot-lista" autocomplete="off"><datalist id="m-ot-lista"></datalist></div>' : '') +
       '<div class="ci-campo"><label for="m-mot">' + (tipo === 'ajuste' ? 'Motivo (obligatorio)' : 'Motivo / remito (opcional)') + '</label><input type="text" id="m-mot" maxlength="500"' + (tipo === 'ajuste' ? ' required' : '') + '></div>' +
       '<div class="ci-campo"><label for="m-fecha">Fecha</label><input type="date" id="m-fecha" value="' + hoy() + '" required></div>' +
       '<p class="err" id="m-err" role="alert"></p>' +
       '<div class="pie"><button type="button" class="ci-btn" id="m-cancel">Cancelar</button><button type="submit" class="ci-btn primario" id="m-ok">Guardar</button></div></form>');
     $('m-cancel').onclick = cerrar;
+    if (tipo === 'egreso') cargarOrdenes().then(pintarSugerenciasOT);
     $('f-mov').onsubmit = async function (e) {
       e.preventDefault();
       var ok = $('m-ok');
       if (ok.disabled) return; // doble clic
       ok.disabled = true;
       $('m-err').textContent = '';
+      // La OT, si se escribió, tiene que existir: si no figura entre las órdenes, se confirma.
+      if ($('m-ot') && $('m-ot').value.trim()) {
+        if (ordenesEnCurso) await ordenesEnCurso;
+        if (InsumosOT.otPideConfirmar($('m-ot').value, ordenes)) {
+          var sigue = await confirmarEnDialogo('La OT "' + $('m-ot').value.trim() + '" no figura entre las órdenes de trabajo. ¿Guardar el egreso igual?', 'Guardar igual', 'Corregir OT');
+          if (!sigue) { if ($('m-ok') === ok) { ok.disabled = false; $('m-ot').focus(); } return; }
+        }
+      }
       var cuerpo = { op: op, insumo_id: i.id, tipo: tipo, fecha: $('m-fecha').value, motivo: $('m-mot').value };
       if (tipo === 'ajuste') { cuerpo.contado = $('m-cant').value; cuerpo.stock_esperado = i.stock; } else cuerpo.cantidad = $('m-cant').value;
       if ($('m-lote')) cuerpo.lote_proveedor = $('m-lote').value;
@@ -292,6 +379,7 @@
       avisar(r.datos.repetida ? 'Ese movimiento ya estaba registrado.' : titulo + ' registrado. Stock: ' + num(r.datos.insumo.stock) + ' ' + r.datos.insumo.unidad, 'ok');
       await cargarCatalogo();
       if (despues) despues();
+      listoParaSiguiente();
     };
   }
 

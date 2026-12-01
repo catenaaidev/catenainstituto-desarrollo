@@ -1174,7 +1174,7 @@ export async function renderOrdenCorreccion(){
    * desde _ocRenderTabla() para que se actualice cada vez que se recarga. */
   sec.innerHTML = `
 <div class="card" style="margin-bottom:14px">
-  <h2>Orden de corrección de SO₂</h2>
+  <h2>Corregir SO₂/TH2 (emitir OT)</h2>
   <div class="toolbar" id="ocToolbar" style="margin-bottom:14px">
     <div class="oc-vistas" role="group" aria-label="Vista">
       <button type="button" class="btn" data-oc-vista="planilla" title="Una fila por vasija, con todos los datos">Planilla</button>

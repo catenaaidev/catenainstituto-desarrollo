@@ -8,6 +8,7 @@ import { marcarRepetidos } from './carga-duplicados.js';
 import { planActualizacion, aplicarActualizacion } from './carga-actualizar.js';
 import { fmtFecha } from './fechas.js';
 import { avisar, confirmar } from './dialogos.js';
+import { buscarLotes, etiquetaLote, loteValido } from './ux-clics.js';
 
 /* 'agregar' (cada fila es un análisis nuevo) o 'actualizar' (cada fila corrige
  * el análisis ya cargado de ese lote y fecha): ver carga-actualizar.js. */
@@ -389,12 +390,14 @@ function camposManual(a={}){
   return MANUAL.map(k=>`<td><input class="txt" style="width:${k==='fecha_analisis'?'132':k==='comentario'?'150':k==='lote'||k==='vasija'?'95':'76'}px;min-width:0" aria-label="${escA(CARGAR_LABELS[k])}" data-manual="${k}" ${k==='lote'?'list="manualLotes"':''} ${k==='fecha_analisis'?'type="date"':''} ${NUMERICAS.has(k)?'inputmode="decimal"':''} value="${escA(k==='fecha_analisis'?(parsearFecha(a[k])||''):textoManual(a[k]))}"></td>`).join('');
 }
 function camposAltaManual(a={}){
-  return MANUAL.map(k=>`<label class="ciw03-campo"><span>${esc(CARGAR_LABELS[k])}${k==='lote'||k==='fecha_analisis'?' *':''}</span><input class="txt" data-manual="${k}" ${k==='lote'?'list="manualLotes" required':''} ${k==='fecha_analisis'?'type="date" required':''} ${NUMERICAS.has(k)?'inputmode="decimal"':''} value="${escA(k==='fecha_analisis'?(parsearFecha(a[k])||''):textoManual(a[k]))}"></label>`).join('');
+  return MANUAL.map(k=>`<label class="ciw03-campo"><span>${esc(CARGAR_LABELS[k])}${k==='lote'||k==='fecha_analisis'?' *':''}</span><input class="txt" data-manual="${k}" ${k==='lote'?'list="manualLotes" required autocomplete="off" aria-describedby="manualLoteInfo"':''} ${k==='fecha_analisis'?'type="date" required':''} ${NUMERICAS.has(k)?'inputmode="decimal"':''} value="${escA(k==='fecha_analisis'?(parsearFecha(a[k])||''):textoManual(a[k]))}"></label>`).join('');
 }
 function leerManual(row){ return Object.fromEntries([...row.querySelectorAll('[data-manual]')].map(e=>[e.dataset.manual,e.value])); }
 function renderManual(){
   const panel=$('manualAnalisis'); if(!panel || !DATOS()) return;
-  $('manualLotes').innerHTML=[...new Set(DATOS().lotes.map(l=>textoManual(l.lote)))].filter(Boolean).map(v=>`<option value="${escA(v)}"></option>`).join('');
+  /* Sugerencias: el valor es el numero de lote; la etiqueta (variedad, ID, vasija) deja buscar por esos datos. */
+  const vistos=new Set();
+  $('manualLotes').innerHTML=DATOS().lotes.filter(l=>{const v=textoManual(l.lote);if(!v||vistos.has(v))return false;vistos.add(v);return true;}).map(l=>`<option value="${escA(textoManual(l.lote))}" label="${escA(etiquetaLote(l))}"></option>`).join('');
   if(editManual) return; // no perder una edición al llegar un refresco
   const q=$('manualBuscar').value.trim().toLowerCase();
   const rows=DATOS().analisis.map((a,i)=>({a,i})).filter(({a})=>a && tieneMedicion(a) && [a.lote,a.vasija,a.fecha_analisis,fmtFecha(a.fecha_analisis)].join(' ').toLowerCase().includes(q)).reverse();
@@ -425,17 +428,33 @@ function montarManual(){
   const card=cols.closest('.card'), preview=$('cargarPreview'); if(!card||!preview) return;
   const panel=document.createElement('div'); panel.id='manualAnalisis'; panel.className='card';
   const headers=MANUAL.map(k=>`<th>${esc(CARGAR_LABELS[k])}</th>`).join('');
-  panel.innerHTML=`<div class="toolbar"><h2 style="margin:0">Cargar análisis individual</h2><button class="btn" type="button" id="manualVolver">Volver a Análisis</button></div><p style="color:var(--muted)">Elegí el lote y completá solo los parámetros medidos. No hace falta copiar desde Excel.</p><datalist id="manualLotes"></datalist><div class="ciw03-alta" id="manualAlta">${camposAltaManual({fecha_analisis:hoyManual()})}</div><div class="toolbar" style="justify-content:flex-end;margin-top:10px"><button class="btn" type="button" id="manualLimpiar">Limpiar</button><button class="btn primary" type="button" id="manualAgregar">Guardar análisis</button></div><hr><div class="controls"><h2 style="margin:0">Análisis cargados</h2><input id="manualBuscar" class="txt" placeholder="Buscar lote, vasija o fecha..."></div><p id="manualCuenta" style="color:var(--muted)"></p><div class="scroll tall"><table><thead><tr>${headers}<th>Acciones</th></tr></thead><tbody id="manualHistBody"></tbody></table></div><div class="toolbar"><button type="button" class="btn" id="manualAnterior">Anterior</button><button type="button" class="btn" id="manualSiguiente">Siguiente</button></div>`;
+  panel.innerHTML=`<div class="toolbar"><h2 style="margin:0">Cargar análisis individual</h2><button class="btn" type="button" id="manualVolver">Volver a Análisis</button></div><p style="color:var(--muted);margin-bottom:6px">Escribí el lote (o su variedad / vasija) y completá solo lo medido. <b>Enter guarda</b> y queda listo para el siguiente lote.</p><datalist id="manualLotes"></datalist><div class="ciw03-alta" id="manualAlta">${camposAltaManual({fecha_analisis:hoyManual()})}</div><div id="manualLoteInfo" role="status" style="min-height:1.4em;margin-top:6px;font-size:13px;color:var(--muted)"></div><div class="toolbar" style="justify-content:flex-end;margin-top:10px"><button class="btn" type="button" id="manualLimpiar">Limpiar</button><button class="btn primary" type="button" id="manualAgregar">Guardar análisis</button></div><hr><div class="controls"><h2 style="margin:0">Análisis cargados</h2><input id="manualBuscar" class="txt" placeholder="Buscar lote, vasija o fecha..."></div><p id="manualCuenta" style="color:var(--muted)"></p><div class="scroll tall"><table><thead><tr>${headers}<th>Acciones</th></tr></thead><tbody id="manualHistBody"></tbody></table></div><div class="toolbar"><button type="button" class="btn" id="manualAnterior">Anterior</button><button type="button" class="btn" id="manualSiguiente">Siguiente</button></div>`;
   sec.insertBefore(panel,card);
   const detalles=document.createElement('details'); detalles.style.marginTop='12px';
-  const resumen=document.createElement('summary'); resumen.textContent='Importar desde Excel / CSV'; resumen.style.cursor='pointer'; detalles.append(resumen);
+  const resumen=document.createElement('summary'); resumen.textContent='Pegar varias filas desde Excel / CSV'; resumen.style.cursor='pointer'; detalles.append(resumen);
   sec.insertBefore(detalles,card); detalles.append(card,preview);
   const radio=card.querySelector('input[name="cargarModo"][value="agregar"]'); if(radio) radio.checked=true;
   $('manualVolver').onclick=()=>mostrarTab('analisis');
-  const limpiar=()=>{$('manualAlta').innerHTML=camposAltaManual({fecha_analisis:hoyManual()});};
+  /* Lo que se sabe del lote escrito: variedad y vasija si existe; si no, candidatos. */
+  const infoLote=()=>{
+    const inp=$('manualAlta').querySelector('[data-manual="lote"]'),info=$('manualLoteInfo');if(!inp||!info)return;
+    const v=inp.value.trim();inp.setCustomValidity('');
+    if(!v){info.textContent='';return;}
+    const l=loteValido(DATOS().lotes,v);
+    if(l){info.textContent='✓ '+etiquetaLote(l);info.style.color='var(--ok,inherit)';return;}
+    const c=buscarLotes(DATOS().lotes,v,4);
+    info.style.color='var(--nook)';
+    inp.setCustomValidity('Elegí un lote existente.');
+    info.textContent=c.length?'Ese lote no existe. ¿Querés: '+c.map(x=>etiquetaLote(x)).join('  |  ')+'?':'Ese lote no existe: elegí uno de la lista.';
+  };
+  /* Despues de guardar queda listo para el siguiente: se limpia el lote y las
+   * mediciones, se conserva la fecha usada y el foco vuelve al lote. */
+  const limpiar=(fecha)=>{$('manualAlta').innerHTML=camposAltaManual({fecha_analisis:fecha||hoyManual()});$('manualLoteInfo').textContent='';$('manualAlta').querySelector('[data-manual="lote"]')?.focus();};
+  $('manualAlta').addEventListener('input',e=>{if(e.target.dataset?.manual==='lote')infoLote();});
+  $('manualAlta').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing&&e.target.dataset?.manual){e.preventDefault();$('manualAgregar').click();}});
   if(window.CIW?.rol === 'lector'){ $('manualLimpiar').disabled=true; $('manualAgregar').disabled=true; $('manualAlta').querySelectorAll('input').forEach(e=>e.disabled=true); }
-  $('manualLimpiar').onclick=limpiar;
-  $('manualAgregar').onclick=()=>{try{guardarManual($('manualAlta'));limpiar();paginaManual=0;renderManual();}catch(e){avisar(e.message,{tipo:'mal'});}};
+  $('manualLimpiar').onclick=()=>limpiar();
+  $('manualAgregar').onclick=()=>{try{const f=$('manualAlta').querySelector('[data-manual="fecha_analisis"]')?.value;guardarManual($('manualAlta'));limpiar(f);paginaManual=0;renderManual();}catch(e){avisar(e.message,{tipo:'mal'});}};
   $('manualBuscar').oninput=()=>{if(editManual)return;paginaManual=0;renderManual();};
   $('manualAnterior').onclick=()=>{if(!editManual){paginaManual--;renderManual();}};
   $('manualSiguiente').onclick=()=>{if(!editManual){paginaManual++;renderManual();}};
@@ -466,6 +485,7 @@ registrarVista('cargar', () => {
   const el = $('cargarCols');
   if (el && !el.value.trim()) el.value = ORDEN_PLANILLA;
   _mostrarAyudaModo();
+  $('manualAlta')?.querySelector('[data-manual="lote"]')?.focus();   // listo para escribir el lote
   /* Los botones de modo se enganchan una sola vez (esta funcion corre cada vez
    * que se abre la pestana). */
   document.querySelectorAll('input[name="cargarModo"]').forEach(r => {

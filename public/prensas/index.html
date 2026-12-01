@@ -121,6 +121,26 @@ if (new URLSearchParams(location.search).get('orden')){
     #status{font-size:0}
     #status::before{margin-right:0}
   }
+  /* cambios sin guardar: imposible de pasar por alto */
+  button.btn.primary.pendiente{animation:latido 1.6s ease-in-out infinite;box-shadow:0 0 0 3px var(--warn)}
+  @keyframes latido{0%,100%{box-shadow:0 0 0 2px var(--warn)}50%{box-shadow:0 0 0 6px rgba(168,106,29,.25)}}
+  @media(prefers-reduced-motion:reduce){button.btn.primary.pendiente{animation:none}}
+  #sinGuardar{position:fixed;right:18px;bottom:18px;z-index:60;display:none;align-items:center;gap:12px;background:#1C1B19;color:#ECE8E1;border-left:4px solid var(--warn);padding:10px 14px;font-size:13.5px;box-shadow:0 10px 30px -14px rgba(28,27,25,.55)}
+  #sinGuardar.ver{display:flex}
+  #sinGuardar button{background:none;border:1px solid rgba(236,232,225,.6);color:#ECE8E1;padding:5px 12px;font:500 12.5px var(--sans);cursor:pointer;border-radius:2px}
+  #sinGuardar button:hover{border-color:#ECE8E1}
+  /* análisis suelto */
+  .ana-form{border:1px solid var(--line);border-top:2px solid var(--rule);background:var(--panel);padding:12px 14px;margin:0 0 14px}
+  .ana-form h2{margin:0 0 8px;font-family:var(--serif);font-weight:500;font-size:20px}
+  .ana-form .fila{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:flex-end}
+  .ana-form label{display:flex;flex-direction:column;gap:3px;font-size:10px;letter-spacing:1.4px;text-transform:uppercase;color:var(--muted)}
+  .ana-form input{width:84px;box-sizing:border-box}
+  .ana-form input[name=lote]{width:110px}.ana-form input[name=fecha]{width:140px}
+  .ana-form input.mal{border-color:var(--nook);box-shadow:inset 3px 0 0 var(--nook)}
+  .ana-msg{margin-top:8px;font-size:13px}.ana-msg .err{color:var(--nook)}.ana-msg .av{color:var(--warn)}
+  /* degustación: quitar */
+  .nook-acc{display:inline-flex;gap:4px;flex-wrap:nowrap}.nook-acc .btn{padding:3px 9px;font-size:12px}
+  .degbtn.quitar{color:var(--muted);border-style:dashed}
   main{padding:22px 26px 40px;max-width:1500px;margin:0 auto}
   .view{display:none} .view.active{display:block;animation:fadeUp .3s ease}
   @keyframes fadeUp{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
@@ -513,6 +533,7 @@ if (new URLSearchParams(location.search).get('orden')){
     <button class="btn" id="btnConectar" style="display:none" title="Mostrar código QR para abrir la app desde el celular u otra PC de la misma red">Conectar</button>
     <span class="status" id="status">Cargando…</span>
     <span class="status usuario" id="usuario" style="cursor:pointer" title="Quién está usando la app (queda registrado en cada guardado). Clic para cambiar.">—</span>
+    <button class="btn" id="btnCargarRapido" title="Pegar los análisis del laboratorio: se leen solos y se cargan con un clic">Cargar análisis</button>
     <button class="btn" id="btnExport">Exportar</button>
     <button class="btn primary" id="btnGuardar" disabled>Guardar</button>
   </div>
@@ -524,6 +545,7 @@ if (new URLSearchParams(location.search).get('orden')){
 </div>
 
 <div id="avisos"></div>
+<div id="sinGuardar" role="status" aria-live="polite"><span>Hay cambios sin guardar.</span><button type="button" id="btnSinGuardar">Guardar ahora</button></div>
 
 <main>
   <!-- DASHBOARD -->
@@ -619,8 +641,26 @@ if (new URLSearchParams(location.search).get('orden')){
     <div class="pg-head">
       <h1>Análisis</h1>
       <p>Historial de análisis de laboratorio de cada lote.</p>
-      <div class="pg-acc"><button class="btn" id="btnAddAna">Agregar fila</button></div>
     </div>
+    <form class="ana-form" id="formAnaSuelto" autocomplete="off" novalidate>
+      <h2>Análisis suelto</h2>
+      <div class="fila">
+        <label>Lote<input class="txt" name="lote" id="anaLote" list="anaLotes" inputmode="numeric" placeholder="Lote" aria-label="Lote"></label>
+        <datalist id="anaLotes"></datalist>
+        <label>Fecha<input class="txt" type="date" name="fecha" id="anaFecha"></label>
+        <label>Etanol<input class="txt" name="etanol" inputmode="decimal"></label>
+        <label>pH<input class="txt" name="ph" inputmode="decimal"></label>
+        <label>AV<input class="txt" name="av" inputmode="decimal"></label>
+        <label>Gluc/Fruc<input class="txt" name="gluc" inputmode="decimal"></label>
+        <label>Málico<input class="txt" name="malico" inputmode="decimal"></label>
+        <label>Láctico<input class="txt" name="lactico" inputmode="decimal"></label>
+        <label>AT<input class="txt" name="at" inputmode="decimal"></label>
+        <label>Azúcar red.<input class="txt" name="azucar" inputmode="decimal"></label>
+        <label>SO₂ libre<input class="txt" name="so2l" inputmode="decimal"></label>
+        <button class="btn primary" type="submit" id="btnAnaSuelto">Guardar análisis</button>
+      </div>
+      <div class="ana-msg" id="anaFormMsg" role="status" aria-live="polite"></div>
+    </form>
     <div class="tbar">
       <input class="txt buscar" id="buscaAna" placeholder="Buscar lote…">
       <span id="fltLlenadoAna"></span>
@@ -717,7 +757,7 @@ if (new URLSearchParams(location.search).get('orden')){
       <p>Degustación mensual: estado sensorial de cada lote. Marcá OK o NO OK y, si es NO OK, el motivo.</p>
     </div>
     <details class="info"><summary>Cómo funciona</summary>
-      <p>Registro de la <b>degustación mensual</b> para verificar el estado sensorial de los lotes. Se usa el <b>mes en curso</b> del Dashboard. Marcá <b>OK</b> / <b>NO OK</b> y, si es NO OK, el motivo. No olvides <b>Guardar</b> al terminar.</p>
+      <p>Registro de la <b>degustación mensual</b> para verificar el estado sensorial de los lotes. Se usa el <b>mes en curso</b> del Dashboard. Marcá <b>OK</b> / <b>NO OK</b> y, si es NO OK, el motivo. Tocar de nuevo el estado ya elegido no lo borra: para sacarlo usá <b>Quitar</b>. Cada cambio ofrece <b>Deshacer</b>. Para marcar muchos de una vez, filtrá y usá <b>Marcar OK los filtrados</b> (solo toca los que no tienen degustación).</p>
     </details>
     <div class="tbar">
       <input class="txt buscar" id="buscaDeg" placeholder="Buscar lote, ID origen…">
@@ -725,6 +765,7 @@ if (new URLSearchParams(location.search).get('orden')){
       <label>Mes <select id="selMesDeg"></select></label>
       <label>Fecha <input class="txt" type="date" id="degFecha" style="width:150px"></label>
       <button class="btn" id="btnLimpiarFltDeg">Limpiar filtros</button>
+      <button class="btn" id="btnDegOkMasivo" title="Marca OK los lotes que se ven en la tabla y todavía no tienen degustación este mes">Marcar OK los filtrados</button>
       <button class="btn" id="btnCintaRoja" hidden title="Escanear el código de una barrica para marcarla con cinta roja en el inventario de Barriles">Escanear barrica para cinta roja</button>
       <span class="tag" id="cntDeg"></span>
     </div>
@@ -760,7 +801,7 @@ if (new URLSearchParams(location.search).get('orden')){
           </div>
         </aside>
         <section class="doc-visor">
-          <div class="doc-visor-bar no-print"><span class="tag" id="arCount"></span><button class="btn primary" id="btnArImprimir">Imprimir</button></div>
+          <div class="doc-visor-bar no-print"><span class="tag" id="arCount"></span><button class="btn primary" id="btnArImprimir" title="Imprime la orden y la guarda como PDF en la carpeta de OT">Imprimir y guardar OT</button></div>
           <div id="accionPaginas"></div>
         </section>
       </div>
@@ -886,12 +927,12 @@ if (new URLSearchParams(location.search).get('orden')){
   <section class="view" id="v-cargar">
     <div class="pg-head">
       <h1>Cargar análisis</h1>
-      <p>Pegá los datos del laboratorio copiados desde Excel (o un CSV). Se cruzan con el maestro de Lotes y se descartan los que no existen.</p>
+      <p>Pegá los datos del laboratorio copiados desde Excel (o elegí un CSV): se leen solos. Se cruzan con el maestro de Lotes, se descartan los que no existen y los repetidos no se cargan. Después, un solo clic: <b>Cargar</b>.</p>
     </div>
     <ol class="pasos" id="pasosCarga">
       <li data-p="1" class="on"><b>1</b>Pegar</li>
       <li data-p="2"><b>2</b>Revisar</li>
-      <li data-p="3"><b>3</b>Cargar al historial</li>
+      <li data-p="3"><b>3</b>Cargar y guardar</li>
     </ol>
     <div class="import-grid">
       <div>
@@ -899,14 +940,13 @@ if (new URLSearchParams(location.search).get('orden')){
         <div class="carga-acc">
           <input type="file" id="fileCsv" accept=".csv,.txt" class="txt">
           <label><input type="checkbox" id="chkHeader" checked> primera fila = encabezado</label>
-          <button class="btn primary" id="btnAnalizar">Analizar</button>
         </div>
       </div>
       <div>
         <div class="carga-cols"><div class="carga-cols-tit">Columnas, en este orden</div><span class="col-etq">Lote</span><span class="col-etq">Vasija</span><span class="col-etq">Año</span><span class="col-etq">Fecha</span><span class="col-etq">Etanol</span><span class="col-etq">pH</span><span class="col-etq">AV</span><span class="col-etq">Gluc/Fruc</span><span class="col-etq">Ác. málico</span><span class="col-etq">Ác. láctico</span><span class="col-etq">AT</span><span class="col-etq">Azúcar red.</span><span class="col-etq">Brix DMA</span><span class="col-etq">SO₂ L</span><p>El mes se calcula solo con la fecha.</p></div>
+        <button class="btn primary" id="btnConfirmarCarga" style="margin-bottom:12px;display:none">Cargar análisis</button>
         <div id="importMsg"></div>
         <div class="scroll" style="max-height:340px"><table id="tPreview"></table></div>
-        <button class="btn primary" id="btnConfirmarCarga" style="margin-top:12px;display:none">Cargar al historial</button>
       </div>
     </div>
   </section>
@@ -915,7 +955,7 @@ if (new URLSearchParams(location.search).get('orden')){
   <section class="view" id="v-so2">
     <div class="pg-head">
       <h1>Correcciones SO₂</h1>
-      <p>Dosis propuesta por lote de prensa según su último análisis: objetivo de SO₂ libre molecular, con techo.</p>
+      <p>Dosis propuesta por lote de prensa según su último análisis: objetivo de SO₂ libre molecular, con techo. Los lotes que hay que corregir ya vienen elegidos: destildá los que no quieras.</p>
       <div class="pg-acc"><button class="btn primary" id="btnSo2Orden">Armar OT con los elegidos →</button></div>
     </div>
     <details class="info"><summary>Cómo funciona</summary>

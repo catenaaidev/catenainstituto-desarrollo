@@ -58,7 +58,7 @@ export function pintarOrdenesCorreccion(cont, alCambiar, { soloId } = {}){
       (o.emitio ? ' · emitió ' + esc(o.emitio) : '') +
       ' <span class="spacer"></span><button class="btn primary" data-ocg-ejec="' + escA(o.id) + '">✔ Ejecutar</button>' +
       ' <button class="btn" data-ocg-editar="' + escA(o.id) + '">✎ Editar</button>' +
-      ' <button class="btn danger" data-ocg-anular="' + escA(o.id) + '">🗑 Eliminar</button>' +
+      ' <span class="oh-sep" aria-hidden="true"></span><button class="btn danger" data-ocg-anular="' + escA(o.id) + '" title="Queda en el historial como anulada">✕ Anular orden</button>' +
       ' <button class="btn" data-ocg-ver="' + escA(o.id) + '">Ver</button></div>';
     if (o.estado === 'ejecutada'){
       const h = ((o.ejecucion && o.ejecucion.hechos) || []).length;
@@ -74,7 +74,7 @@ export function pintarOrdenesCorreccion(cont, alCambiar, { soloId } = {}){
   cont.innerHTML = '<h2>Órdenes de corrección</h2>' +
     (todas.length
       ? '<div style="max-height:260px;overflow:auto">' + pend.map(fila).join('') + resto.map(fila).join('') + '</div>'
-      : '<p style="color:var(--muted);margin:0">Todavía no hay órdenes guardadas. Se guardan solas al tocar «Imprimir y guardar» en Orden de corrección.</p>');
+      : '<p style="color:var(--muted);margin:0">Todavía no hay órdenes guardadas. Se guardan solas al tocar «Imprimir y guardar» en Corregir SO₂/TH2.</p>');
 
   _cablear(cont);
 }
@@ -129,7 +129,7 @@ function _cabecera(o){
   const botones = acc.editar
     ? '<button class="btn primary" data-ocg-ejec="' + escA(o.id) + '">✔ Ejecutar</button>' +
       ' <button class="btn" data-ocg-editar="' + escA(o.id) + '">✎ Editar</button>' +
-      ' <button class="btn danger" data-ocg-anular="' + escA(o.id) + '">🗑 Eliminar</button>'
+      ' <span class="oh-sep" aria-hidden="true"></span><button class="btn danger" data-ocg-anular="' + escA(o.id) + '" title="Queda en el historial como anulada">✕ Anular orden</button>'
     : '';
   return '<div class="oh-guardada" data-orden="' + escA(o.id) + '">' +
     '<div class="oh-estado"><b>' + esc(o.numero) + '</b> · ' + esc(fmtFecha(o.fecha)) + ' · ' + estado +
@@ -217,7 +217,7 @@ function _abrirEjecucion(id){
   mostrarOverlay(
     '<h2 style="margin-top:0">Ejecutar ' + esc(o.numero) + '</h2>' +
     '<p style="color:var(--muted);font-size:13px;margin-top:0">Emitida el ' + esc(fmtFecha(o.fecha)) +
-      (o.emitio ? ' por ' + esc(o.emitio) : '') + '. Tildá solo lo que se hizo: lo que quede sin tildar no se registra y vuelve a la Orden de corrección.</p>' +
+      (o.emitio ? ' por ' + esc(o.emitio) : '') + '. Tildá solo lo que se hizo: lo que quede sin tildar no se registra y vuelve a Corregir SO₂/TH2 (emitir OT).</p>' +
     '<div style="display:flex;gap:16px;flex-wrap:wrap;margin-bottom:10px;align-items:flex-end">' +
       '<div><div style="font-size:11px;color:var(--muted)">Fecha real de la corrección</div>' +
         '<input class="txt" id="ocgFecha" type="date" value="' + escA(hoyLocal()) + '"></div>' +
@@ -403,16 +403,16 @@ function _editar(id){
   location.href = '/lotes/#ordencorr';
 }
 
-/* ---------- anular (en pantalla: Eliminar) ---------- */
+/* ---------- anular (en pantalla: Anular orden) ---------- */
 
 async function _anular(id){
   if (_enVuelo) return;
   const o = _ordenPorId(id);
   if (!o || o.estado !== 'pendiente') return;
-  if (!await confirmar({ titulo: 'Eliminar la orden ' + o.numero,
-      texto: 'La orden sale de las pendientes y queda anulada en Órdenes de trabajo → Historial (con quién y cuándo) y sus ' + (o.lotes || []).length +
-             ' lotes vuelven a la Orden de corrección. No se registra ninguna corrección.',
-      si: 'Eliminar', no: 'Cancelar', peligro: true })) return;
+  if (!await confirmar({ titulo: 'Anular la orden ' + o.numero,
+      texto: 'Queda en el historial como anulada (con quién y cuándo) y sale de las pendientes. Sus ' + (o.lotes || []).length +
+             ' lotes vuelven a Corregir SO₂/TH2 (emitir OT). No se borra ni se registra ninguna corrección.',
+      si: 'Anular orden', no: 'No anular', peligro: true })) return;
 
   /* Mismo chequeo que al ejecutar (ver _confirmar): el overlay de confirmar()
    * tambien pauso el en vivo, y otra PC pudo haber tocado esta orden mientras

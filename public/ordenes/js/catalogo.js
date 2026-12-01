@@ -93,3 +93,12 @@ export function nombreDeTipo(id){
   const t = TIPOS.find(x => x.id === id);
   return t ? t.nombre : (OTROS[id] || String(id ?? ''));
 }
+
+/** Qué hace Enter en el buscador de Nueva orden. Con un único resultado, abre.
+ *  Con varios, el primer Enter solo resalta el primero (no abrir una orden que
+ *  no se quiso); abre si ya se eligió con ↑ ↓ o si es el segundo Enter. */
+export function accionEnter({ total, confirmado }){
+  if (!total) return 'nada';
+  if (total === 1 || confirmado) return 'abrir';
+  return 'resaltar';
+}

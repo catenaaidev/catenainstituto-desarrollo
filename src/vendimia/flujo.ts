@@ -233,7 +233,8 @@ export async function rutasFlujo(req: Request, env: Env, ctx: ExecutionContext, 
           return { vasija: v, proxima: proximaAccion(L, v), ph: evaluarPh(c, L.info.variedad || L.ing.variedad, 'mosto', ult ? num(datosDe(ult).ph) : null, ini && datosDe(ini).tipo_vino ? datosDe(ini).tipo_vino === 'Vinos naturales' : !!L.info.natural), ph_registro: ult?.id ?? null, inicial: ini ? ini.id : null, fin_fa: evaluarFinFA(c, ultAz ? num(datosDe(ultAz).az_red) : null), fin_fa_registro: ultAz?.id ?? null };
         });
         const faltan = CAMPOS_IDENTIFICACION.filter(k => !txt(L.info[k]));
-        return r(200, { ...L, vasijas: vas, faltan, criterio: c, permisos: P, ahora: ahora() });
+        const padron = ((await env.DB.prepare("SELECT vasija FROM (SELECT vasija FROM vend_registros UNION SELECT vasija FROM vend_ot) WHERE vasija IS NOT NULL AND TRIM(vasija)<>'' ORDER BY vasija LIMIT 300").all()).results as Fila[]).map(x => String(x.vasija));
+        return r(200, { ...L, vasijas: vas, faltan, criterio: c, permisos: P, padron_vasijas: padron, ahora: ahora() });
       }
       if (ruta === 'ot' && rid) {
         const ot = await env.DB.prepare('SELECT * FROM vend_ot WHERE id=?').bind(rid).first<Fila>();
@@ -452,7 +453,10 @@ export async function rutasFlujo(req: Request, env: Env, ctx: ExecutionContext, 
         return await unaVez(env, b.op, async () => {
           if (!['emitida', 'en_ejecucion', 'parcial'].includes(ot.estado)) throw new Regla(409, ot.estado === 'ejecutada' ? 'Esta orden ya está ejecutada.' : 'Esta orden no está lista para ejecutarse.');
           const f = fechaHora(b.fecha_real); if (!f || Date.parse(f) > Date.now() + 10 * 60000) throw new Regla(400, 'Indicá la fecha y hora real de ejecución (no futura).');
-          const completa = b.completa === true, ej: Fila = { ejecutor: yo, fecha_real: f, registrado: ahora(), producto: txt(b.producto, 300), cantidad: num(b.cantidad), unidad: txt(b.unidad, 20), lote_insumo: txt(b.lote_insumo, 120), vasija: txt(b.vasija, 80) || ot.vasija, observaciones: txt(b.observaciones, 2000), completa };
+          const completa = b.completa === true, ej: Fila = { ejecutor: yo, fecha_real: f, registrado: ahora(), producto: txt(b.producto, 300), cantidad: num(b.cantidad), unidad: txt(b.unidad, 20), lote_insumo: txt(b.lote_insumo, 120), vasija: ot.vasija, observaciones: txt(b.observaciones, 2000), completa };
+          // La vasija de la ejecución es la de la OT. Solo un técnico puede asentarla en otra y el cambio queda registrado; si otro lo intenta se ignora y se anota el intento.
+          const pedida = txt(b.vasija, 80);
+          if (pedida && normVasija(pedida) !== normVasija(ot.vasija)) { if (P.tecnico) { ej.vasija = pedida; ej.vasija_cambiada = { de: ot.vasija, a: pedida }; } else ej.vasija_ignorada = pedida; }
           if (['th2', 'siembra', 'nutrientes', 'agregado'].includes(ot.tipo) && (!ej.producto || ej.cantidad === null)) throw new Regla(400, 'Indicá el producto y la cantidad efectivamente utilizados.');
           const adicionales = parse(ot.datos).adicionales;
           if (Array.isArray(adicionales) && adicionales.length) {

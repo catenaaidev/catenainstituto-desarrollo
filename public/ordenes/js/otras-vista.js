@@ -97,9 +97,12 @@ export async function montarOtra(cuerpo, { id, nt, volver }){
       (!ro ? `<button type="button" class="ci-btn primario" data-acc="guardar">${ot.id ? 'Guardar cambios' : 'Crear orden'}</button>` : '') +
       `<button type="button" class="ci-btn" data-acc="imprimir">Imprimir A4</button>` +
       (puedeEditar ? `<button type="button" class="ci-btn" data-acc="programar">Programar impresión</button>` : '') +
-      (puedeEditar && ot.id && ot.estado === 'pendiente' ? `<button type="button" class="ci-btn" data-acc="ejecutada">Marcar ejecutada</button><button type="button" class="ci-btn" data-acc="anulada">Anular</button>` : '') +
+      (puedeEditar && ot.id && ot.estado === 'pendiente' ? `<button type="button" class="ci-btn ok" data-acc="ejecutada" title="La orden se hizo: queda en el Historial y ya no se edita">✓ Marcar ejecutada</button>` : '') +
       (puedeEditar && ot.id && ot.estado === 'anulada' ? `<button type="button" class="ci-btn" data-acc="pendiente">Reabrir</button>` : '') +
-      (puedeEditar && ot.id && ot.estado !== 'ejecutada' ? `<button type="button" class="ci-btn peligro" data-acc="eliminar">Eliminar</button>` : '') +
+      // Lo que descarta la orden va aparte, a la derecha y en rojo, con lo que hace dicho en el botón.
+      (puedeEditar && ot.id && ot.estado !== 'ejecutada' ? `<span class="oo-peligro">` +
+        (ot.estado === 'pendiente' ? `<button type="button" class="ci-btn peligro" data-acc="anulada" title="La orden no se hizo: sale de Pendientes y queda en el Historial como anulada">Anular (no se hizo)</button>` : '') +
+        `<button type="button" class="ci-btn peligro" data-acc="eliminar" title="Borra la orden para siempre">Eliminar para siempre</button></span>` : '') +
       `</div>` +
       (ot.estado === 'ejecutada' ? `<p class="ord-ayuda">Una orden ejecutada no se edita ni se elimina.</p>` : '') +
       (def.id === 'traslado-recepcion' ? `<p class="ord-ayuda"><strong>Recepción documental.</strong> Confirmar esta orden no modifica litros, vasijas ni existencias. Registrá el ingreso físico por separado.</p>` : '') +
@@ -193,13 +196,13 @@ export async function montarOtra(cuerpo, { id, nt, volver }){
           if (!ot.id || sucio){ if (!(await guardar())) return; }
           await abrirDialogoImpresion({ origen: 'otras', id: ot.id, numero: ot.numero, html: documentoOtra({ ...ot, datos: datosActuales() }, def) });
         } else if (a === 'eliminar'){
-          const si = ci().confirmar ? await ci().confirmar({ titulo: 'Eliminar la orden', texto: `Se elimina la orden N° ${ot.numero} y no se puede deshacer.`, si: 'Eliminar', peligro: true }) : false;
+          const si = ci().confirmar ? await ci().confirmar({ titulo: 'Eliminar la orden', texto: `Se borra para siempre la orden N° ${ot.numero}. No queda en el Historial y no se puede deshacer. Si solo no se hizo, usá «Anular».`, si: 'Sí, eliminar para siempre', peligro: true }) : false;
           if (!si) return;
           const r = await api('otras/eliminar', { id: ot.id, version: ot.version });
           if (!r.ok) return avisar(motivo(r.j), 'mal');
           location.href = volver || '/ordenes/?v=pendientes';
         } else if (['ejecutada', 'anulada', 'pendiente'].includes(a)){
-          if (a !== 'pendiente' && ci().confirmar && !(await ci().confirmar({ titulo: a === 'ejecutada' ? 'Marcar como ejecutada' : 'Anular la orden', texto: a === 'ejecutada' ? 'Una orden ejecutada ya no se puede editar ni eliminar.' : 'La orden sale de Pendientes.', si: a === 'ejecutada' ? 'Marcar ejecutada' : 'Anular' }))) return;
+          if (a !== 'pendiente' && ci().confirmar && !(await ci().confirmar({ titulo: a === 'ejecutada' ? 'Marcar como ejecutada' : 'Anular la orden', texto: a === 'ejecutada' ? `¿Marcar como ejecutada la orden N° ${ot.numero}? Ya no se podrá editar ni eliminar.` : `¿Anular la orden N° ${ot.numero}? Sale de Pendientes y queda en el Historial como anulada (se puede reabrir).`, si: a === 'ejecutada' ? 'Sí, ejecutada' : 'Sí, anular', peligro: a === 'anulada' }))) return;
           if (!ot.id || sucio){ if (!(await guardar())) return; }
           await cambiarEstado(a);
         }

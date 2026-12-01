@@ -71,7 +71,7 @@ export function renderCorreccionesOT(cont, ot, otViva){
     <span class="otx-prod">SO₂</span>
     <label>Actual<input class="txt" data-k="actual" inputmode="decimal" value="${escA(so2 ?? '')}"></label>
     <label>Deseado<input class="txt" data-k="deseado" inputmode="decimal" value="${Math.min(DESEADO, techoLote(l.lote))}" title="Máximo ${techoLote(l.lote)} ppm"></label>
-    <button class="btn primary" data-reg="so2" title="Registrar en el Registro de corrección de SO₂ con la OT ${escA(ot.ot)}">✔ Registrar</button>
+    <button class="btn primary" data-reg="so2" title="Registrar en el Registro de correcciones hechas con la OT ${escA(ot.ot)}">✔ Registrar</button>
     <div class="otx-res" data-res></div>
   </div>
   <div class="otx-fila">
@@ -95,7 +95,7 @@ export function renderCorreccionesOT(cont, ot, otViva){
 
   cont.innerHTML = `<div class="otx">
   <div class="otx-cab">
-    <div><b>Correcciones de esta OT</b><div class="otx-nota">Se registran en Correcciones con la OT ${esc(ot.ot)}. Cargá la cantidad total por lote. Repetir el mismo producto, lote y fecha actualiza ese registro; los demás productos se conservan.</div></div>
+    <div><b>Correcciones de esta OT</b><div class="otx-nota">Se anotan en el Registro de correcciones hechas con la OT ${esc(ot.ot)}. Cargá la cantidad total por lote. Repetir el mismo producto, lote y fecha actualiza ese registro; los demás productos se conservan.</div></div>
     <label>Fecha<input class="txt" type="date" id="otxFecha" value="${escA(hoyLocalISO())}"></label>
   </div>
   ${tarjetas}
@@ -137,7 +137,7 @@ export function renderCorreccionesOT(cont, ot, otViva){
 function _pintarConsulta(cont, ot, lotes){
   cont.innerHTML = `<div class="otx">
   <div class="otx-cab">
-    <div><b>Correcciones registradas con esta OT</b><div class="otx-nota">OT ${esc(ot.ot)} ejecutada: solo lectura. Para anular, la pestaña Correcciones.</div></div>
+    <div><b>Correcciones registradas con esta OT</b><div class="otx-nota">OT ${esc(ot.ot)} ejecutada: solo lectura. Para anular, el Registro de correcciones hechas.</div></div>
   </div>
   ${lotes.map(l => `<section class="otx-lote" data-lote="${escA(l.lote)}">
   <div class="otx-tit"><b>${esc(l.lote)}</b> ${esc(l.id_texto || '')}</div>

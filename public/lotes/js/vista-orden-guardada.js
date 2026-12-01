@@ -44,9 +44,9 @@ async function _ejecutarOAnular(id, { anular, alCambiar }){
 
   const accion = anular ? anularOrdenHoja : marcarEjecutada;
   const op = anular
-    ? { titulo: 'Eliminar la orden ' + o.ot,
-        texto: 'La orden sale de las pendientes y queda anulada en Órdenes de trabajo → Historial (con quién y cuándo). No se registra nada en Análisis.',
-        si: 'Eliminar', no: 'Cancelar', peligro: true }
+    ? { titulo: 'Anular la orden ' + o.ot,
+        texto: 'Queda en el historial como anulada (con quién y cuándo) y sale de las pendientes. No se borra ni se registra nada en Análisis.',
+        si: 'Anular orden', no: 'No anular', peligro: true }
     : { titulo: 'Marcar ejecutada ' + o.ot,
         texto: o.tipo === 'agregados'
           ? 'Se anotan en Análisis las dosis de este papel.'

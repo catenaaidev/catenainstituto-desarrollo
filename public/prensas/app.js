@@ -82,7 +82,7 @@ function montarAnios(){
 }
 document.addEventListener('prensas:anios-cambiados', ()=>{
   if(!DATOS || !listo) return;
-  initMesSelectors(); initFiltroVariedad(); initAgrLotes();
+  initMesSelectors(); initFiltroVariedad(); initAgrLotes(); initAnaLotes();
   renderActive();
 });
 
@@ -99,9 +99,38 @@ const borradorActual = () => ({ base: BASE, local: DATOS });
 /* Cuenta las ediciones: si mientras viaja un guardado se edita algo más, al
    volver la respuesta la pantalla NO queda como guardada (eso no se envió). */
 let ediciones = 0;
-function markDirty(){ ediciones++; dirty=true; $('btnGuardar').disabled=false; const s=$('status'); s.textContent='Cambios sin guardar'; s.className='status dirty';
+/* GUARDADO — decisión (2026-11, "la app se mide en clics").
+   Lotes autoguarda a los 2 s de cada cambio. Prensas NO lo hace igual, a
+   propósito: su guardado sigue pidiendo decisiones (el freno de pérdida masiva
+   pregunta "¿era tu intención?") y la tabla de Lotes y Análisis se edita celda a
+   celda, así que un guardado a los 2 s subiría filas a medio tipear. La fusión de
+   tres vías (shared/fusion.js) sí hace seguro reintentar un 409, y eso se usa.
+   Lo que se hace: (1) el pendiente es imposible de pasar por alto (botón que
+   late + cartel fijo "Hay cambios sin guardar"); (2) las acciones completas
+   (cargar análisis, análisis suelto) guardan en el mismo clic; (3) se guarda
+   solo al SALIR de la pantalla (cambiar de pestaña de la app, ocultar la
+   ventana). El guardado automático nunca abre diálogos: si el servidor lo
+   frena o no hay red, queda el aviso y el botón Guardar. Ver guardarAuto(). */
+function markDirty(){ ediciones++; dirty=true; $('btnGuardar').disabled=false; $('btnGuardar').textContent='Guardar cambios'; $('btnGuardar').classList.add('pendiente');
+  const s=$('status'); s.textContent='Cambios sin guardar'; s.className='status dirty';
+  const sg=$('sinGuardar'); if(sg) sg.classList.add('ver');
   if(FUSION && DATOS) FUSION.borrador.programar('prensas', borradorActual); }
-function markSaved(){ dirty=false; $('btnGuardar').disabled=true; const s=$('status'); s.textContent='Guardado · v'+DATOS.meta.version; s.className='status saved'; }
+function markSaved(){ dirty=false; $('btnGuardar').disabled=true; $('btnGuardar').textContent='Guardar'; $('btnGuardar').classList.remove('pendiente');
+  const sg=$('sinGuardar'); if(sg) sg.classList.remove('ver');
+  const s=$('status'); s.textContent='Guardado · v'+DATOS.meta.version; s.className='status saved'; }
+/* Aviso breve (CI.avisar, vía el puente) con caída a texto si el puente no llegó. */
+function aviso(texto, op){ const M=PM(); if(M && M.avisar) return M.avisar(texto, op||{}); const s=$('status'); if(s){ s.textContent=texto; } return {cerrar(){}}; }
+let _auto=false;   // guardado automático en curso: no abre diálogos
+function estadoAuto(texto){ const s=$('status'); s.textContent=texto; s.className='status dirty'; }
+/* Guarda solo, sin diálogos. Solo si hay cambios, hay usuario con nombre y no es solo lectura. */
+async function guardarAuto(){
+  if(!dirty || !DATOS || _auto) return;
+  if(window.CIW && window.CIW.rol==='lector') return;
+  if(!usuarioActual()) return;   // sin nombre no hay a quién anotarle el guardado, y preguntarlo sería un diálogo
+  _auto=true;
+  try{ await guardar(); } finally{ _auto=false; }
+}
+document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState==='hidden') guardarAuto(); });
 
 window.addEventListener('beforeunload', e => { if(dirty){ e.preventDefault(); e.returnValue=''; } });
 
@@ -175,7 +204,7 @@ async function cargar(){
   initFiltrosRiesgo();
   initFiltrosOrden();
   initFiltrosLlenado();
-  initAgrLotes();
+  initAgrLotes(); initAnaLotes();
   listo=true;
   renderActive();
   /* Modo órdenes: se llegó desde la sección Órdenes de trabajo. */
@@ -430,7 +459,17 @@ async function vigilarEstado(){
     } else el.style.display='none';
   }catch(e){/* servidor sin /api/estado o caído: se omite */}
 }
-async function guardar(forzar, intento=0){
+/* Un solo guardado manual/automático a la vez: el segundo espera el mismo viaje. */
+let _enVuelo=null;
+function guardar(forzar, intento=0){
+  if(intento===0 && !forzar && _enVuelo) return _enVuelo;
+  const p=guardarNucleo(forzar, intento);
+  if(intento===0 && !forzar){ _enVuelo=p; p.finally(()=>{ if(_enVuelo===p) _enVuelo=null; }).catch(()=>{}); }
+  return p;
+}
+/* Falla de guardado: diálogo en el manual; en el automático, solo el estado. */
+function falloGuardar(texto, corto){ if(_auto){ estadoAuto(corto||'No se guardó solo: tocá Guardar'); } else alert(texto); }
+async function guardarNucleo(forzar, intento=0){
   if(!dirty) return true;
   DATOS.meta.autor = usuarioActual() || pedirUsuario(true) || 'desconocido';
   if(FUSION) await FUSION.borrador.guardar('prensas', borradorActual);
@@ -442,10 +481,11 @@ async function guardar(forzar, intento=0){
   try{
     r = await fetch(API+'/datos'+(forzar?'?forzar=1':''), {method:'POST', headers:{'Content-Type':'application/json'}, body:enviado});
   }catch(e){
-    alert('No se pudo guardar: no hay conexión con el servidor. Tus cambios siguen en pantalla y quedaron guardados en este equipo; probá de nuevo cuando vuelva la señal.');
+    falloGuardar('No se pudo guardar: no hay conexión con el servidor. Tus cambios siguen en pantalla y quedaron guardados en este equipo; probá de nuevo cuando vuelva la señal.','Sin conexión: cambios sin guardar (quedan en este equipo)');
     return false;
   }
   if(r.status===401){
+    if(_auto){ estadoAuto('Tu sesión se cerró: iniciá sesión y tocá Guardar'); return false; }
     alert('Tu sesión se cerró. Tus cambios siguen en pantalla y quedaron guardados en este equipo.\n\nIniciá sesión en la pestaña que se abre y después volvé a tocar Guardar.');
     window.open('/login.html','_blank');
     return false;
@@ -454,6 +494,7 @@ async function guardar(forzar, intento=0){
     const j=await r.json().catch(()=>({}));
     if(j.error==='validacion'){
       const det=(j.detalles||[]).join('\n• ');
+      if(_auto){ estadoAuto('El servidor frenó el guardado automático: tocá Guardar para revisarlo'); return false; }
       if(!forzar && confirm('El servidor FRENÓ este guardado para proteger los datos:\n\n• '+det+
         '\n\n¿Era tu intención? Aceptar = guardar igual (queda registrado como FORZADO en el historial).\nCancelar = no guardar nada y revisar.')){
         return guardar(true);
@@ -461,7 +502,7 @@ async function guardar(forzar, intento=0){
       if(forzar) alert('No se pudo guardar:\n• '+det);
       return false;
     }
-    alert('Error al guardar: '+(j.error||r.status)); return false;
+    falloGuardar('Error al guardar: '+(j.error||r.status)); return false;
   }
   if(r.status===409){
     const j = await r.json().catch(()=>({}));
@@ -484,10 +525,10 @@ async function guardar(forzar, intento=0){
   }
   if(r.status===403){
     const j=await r.json().catch(()=>({}));
-    alert('No se pudo guardar: '+((j.detalles&&j.detalles[0])||'tu usuario no tiene permiso para guardar en Prensas.'));
+    falloGuardar('No se pudo guardar: '+((j.detalles&&j.detalles[0])||'tu usuario no tiene permiso para guardar en Prensas.'),'No se guardó: tu usuario no tiene permiso');
     return false;
   }
-  if(!r.ok){ alert('Error al guardar: '+r.status+'. Tus cambios siguen en pantalla y guardados en este equipo.'); return false; }
+  if(!r.ok){ falloGuardar('Error al guardar: '+r.status+'. Tus cambios siguen en pantalla y guardados en este equipo.','Error al guardar ('+r.status+'): tocá Guardar'); return false; }
   const j = await r.json();
   DATOS.meta.version = j.version; DATOS.meta.guardado = j.guardado;
   // La base pasa a ser lo que efectivamente llegó al servidor, no la pantalla
@@ -584,6 +625,34 @@ let sortDash={tNoOk:{key:'lote',dir:1}, tVenc:{key:'dias',dir:-1}, tProx:{key:'d
    y esos lotes ya son NO OK, así que se excluyen explícitamente. */
 function esAtencion(f){ return !f.noOk && f.av!=null && f.av!==REGLAS.AV_INVALIDA && f.av>REGLAS.AV_ATENCION; }
 
+/* Acciones directas por lote NO OK (panel): ficha, análisis y corrección. */
+function nookVerAnalisis(lote){
+  if(fcAna) fcAna.limpiar();
+  $('anaMostrar').value=''; _gf('anaMostrar','');
+  $('buscaAna').value=String(lote); _gf('buscaAna',String(lote));
+  if(filtroLlenado.ana) filtroLlenado.ana.reset();
+  activarVista('analisis');
+}
+async function nookArmarCorreccion(lote){
+  const p=PM().proponerCorreccionesSo2(DATOS, lotesVis()).find(r=>String(r.lote)===String(lote));
+  if(p && p.estado==='corregir'){
+    so2Sel=new Set([String(lote)]); so2Inicial=true;
+    if(!await guardarAntesDeArmar()) return;
+    so2ArmarOrden(); return;
+  }
+  // Sin dosis calculable (falta SO2/pH/litros, ya en objetivo): se muestra por qué en Correcciones SO2.
+  so2Sel=new Set(); so2Inicial=true;
+  $('buscaSo2').value=String(lote); $('so2SoloCorregir').checked=false;
+  activarVista('so2');
+  aviso('Lote '+lote+': '+(p?((PM().ESTADOS_SO2[p.estado]||p.estado)+'. '+p.motivo):'no hay propuesta de SO2.'),{tipo:'info'});
+}
+function setupNookAcciones(){
+  $('tNoOk').addEventListener('click',e=>{
+    const f=e.target.closest('[data-nookficha]'); if(f){ window.open('/lotes/#ficha/'+encodeURIComponent(f.dataset.nookficha),'_blank','noopener'); return; }
+    const a=e.target.closest('[data-nookana]'); if(a){ nookVerAnalisis(a.dataset.nookana); return; }
+    const c=e.target.closest('[data-nookcorr]'); if(c){ nookArmarCorreccion(c.dataset.nookcorr); }
+  });
+}
 function renderDashboard(){
   const mes=mesActual();
   const filas=evaluarLotes(mes);
@@ -617,7 +686,8 @@ function renderDashboard(){
     {key:'lote',label:'Lote',num:true},{key:'variedad',label:'Variedad'},{key:'mes',label:'Últ. Mes',num:true},
     {key:'fecha',label:'Fecha'},{key:'ph',label:'pH',num:true,bad:f=>f.fpH},{key:'av',label:'AV',num:true,bad:f=>f.fAV},
     {key:'gluc',label:'Gluc/Fruc',num:true,bad:f=>f.fGl},{key:'malico',label:'Málico',num:true,bad:f=>f.fMal},
-    {key:'criterios',label:'Criterio fallido',render:f=>`<span class="pill bad">${esc(f.criterios)}</span>`}], sortDash.tNoOk, k=>{toggleSort(sortDash.tNoOk,k);_gf('orden:dash',sortDash);renderDashboard();});
+    {key:'criterios',label:'Criterio fallido',render:f=>`<span class="pill bad">${esc(f.criterios)}</span>`},
+    {key:'acc',label:'Acciones',render:f=>{ const k=escA(f.lote); return `<span class="nook-acc"><button class="btn" data-nookficha="${k}" title="Abrir la ficha del lote en Lotes">Ficha</button><button class="btn" data-nookana="${k}" title="Ver los análisis de este lote">Análisis</button><button class="btn primary" data-nookcorr="${k}" title="Armar la orden de corrección de SO2 de este lote">Armar corrección</button></span>`; }}], sortDash.tNoOk, k=>{toggleSort(sortDash.tNoOk,k);_gf('orden:dash',sortDash);renderDashboard();});
   $('cntNoOk').textContent=nook.length;
 
   tablaSimple('tVenc', venc, [
@@ -1003,6 +1073,51 @@ function renderAnalisis(){
   $('anaCount').textContent=rows.length+' / '+base.length+' análisis';
 }
 
+/* ===================== ANÁLISIS SUELTO (formulario) =====================
+   Reemplaza la "fila vacía" que se agregaba arriba de la tabla (y podía quedar
+   oculta por los filtros). Validación en js/carga-prensas.js: lote existente,
+   fecha, y rangos razonables; lo que cae fuera de la regla de calidad avisa que
+   el lote queda NO OK pero se guarda. Enter guarda. */
+function initAnaLotes(){
+  const dl=$('anaLotes'); if(!dl) return;
+  dl.innerHTML=lotesVis().filter(l=>l.lote!=null&&l.lote!=='').sort((a,b)=>(+a.lote)-(+b.lote))
+    .map(l=>`<option value="${escA(l.lote)}">${esc(l.variedad||'')}</option>`).join('');
+}
+function hoyISO(){ const d=new Date(), z=n=>String(n).padStart(2,'0'); return d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate()); }
+async function guardarAnalisisSuelto(ev){
+  if(ev) ev.preventDefault();
+  const form=$('formAnaSuelto'), msg=$('anaFormMsg');
+  const campos={}; for(const el of form.elements){ if(el.name) campos[el.name]=el.value; }
+  form.querySelectorAll('input.mal').forEach(i=>i.classList.remove('mal'));
+  const res=PM().validarAnalisisSuelto(campos, {
+    lotesValidos:new Set(DATOS.lotes.map(l=>+l.lote).filter(n=>Number.isFinite(n))),
+    reglas:REGLAS, existentes:DATOS.analisis});
+  if(res.errores.length){
+    msg.innerHTML=res.errores.map(e=>'<div class="err">'+esc(e)+'</div>').join('');
+    const primero=form.querySelector('[name=lote]'); if(res.errores.some(e=>/lote/i.test(e))) primero.classList.add('mal');
+    for(const k of ['fecha','etanol','ph','av','gluc','malico','lactico','at','azucar','so2l']){
+      const R=PM().RANGOS[k]; const et=k==='fecha'?'fecha':(R&&R.etiqueta.toLowerCase());
+      if(et && res.errores.some(e=>(k==='fecha'?/fecha/i.test(e):e.toLowerCase().startsWith(et)))) form.querySelector('[name='+k+']').classList.add('mal');
+    }
+    return;
+  }
+  if(res.repetido){
+    const ok=await PM().confirmar({titulo:'Análisis repetido', texto:'Ya hay un análisis del lote '+res.analisis.lote+' con la misma fecha y los mismos valores. ¿Cargarlo igual?', si:'Cargar igual', no:'No cargar'});
+    if(!ok) return;
+  }
+  const a=PM().nuevoAnalisis(res.analisis, monthOf(res.analisis.fecha));
+  DATOS.analisis.push(a);
+  markDirty(); renderAnalisis(); initMesSelectors();
+  for(const el of form.elements){ if(el.name && el.name!=='fecha') el.value=''; }
+  msg.innerHTML='<div>Análisis del lote '+esc(res.analisis.lote)+' cargado.</div>'+res.avisos.map(t=>'<div class="av">'+esc(t)+'</div>').join('');
+  form.querySelector('[name=lote]').focus();
+  aviso('Análisis del lote '+res.analisis.lote+' cargado.'+(res.avisos.length?' '+res.avisos[0]:''), {tipo:res.avisos.length?'info':'ok', deshacer:()=>{
+    const i=DATOS.analisis.indexOf(a); if(i>=0) DATOS.analisis.splice(i,1);
+    markDirty(); renderAnalisis(); initMesSelectors(); guardarAuto();
+  }});
+  guardarAuto();   // análisis completo y validado: se guarda en el mismo gesto
+}
+
 let fcAgr=null;
 function initFiltrosAgr(){ fcAgr=crearFiltrosColumnas(COLS_AGR, ()=>{ lmRefresh(); return DATOS.agregados.filter(a=>visibleAnio(a.lote)); }, renderAgregados, 'agr', sortAgr); }
 function limpiarFiltrosAgr(){ fcAgr.limpiar(); $('buscaAgr').value=''; _gf('buscaAgr',''); renderAgregados(); }
@@ -1179,20 +1294,49 @@ function getDegRow(lote, mes, crear){
 }
 function degVacio(dg){ return !dg.estado && !dg.motivo && !(dg.comentario&&dg.comentario.trim()) && !(dg.motivo_detalle&&dg.motivo_detalle.trim()); }
 function podarDeg(dg){ if(dg && degVacio(dg)){ const i=DATOS.degustaciones.indexOf(dg); if(i>=0) DATOS.degustaciones.splice(i,1); } }
+/* Tocar el estado que ya está elegido NO hace nada (antes lo borraba sin avisar).
+   Para sacarlo: botón "Quitar". Cada cambio ofrece "Deshacer" (lógica en js/degustacion.js). */
+function avisoDeshacerDeg(texto, lote, previo){
+  aviso(texto, {deshacer:()=>{ PM().Deg.restaurar(DATOS.degustaciones, lote, mesDeg(), previo); markDirty(); renderDegustacion(); }});
+}
 function setDegEstado(lote, estado){
-  const dg=getDegRow(lote, mesDeg(), true);
-  dg.estado = (dg.estado===estado) ? null : estado;          // re-clic = desmarcar
-  if(dg.estado!=='nook'){ dg.motivo=null; dg.motivo_detalle=''; }
-  if(dg.estado && !dg.fecha) dg.fecha=($('degFecha').value||null);
-  podarDeg(dg); markDirty(); renderDegustacion();
+  const mes=mesDeg();
+  const r=PM().Deg.fijarEstado(DATOS.degustaciones, lote, mes, estado, $('degFecha').value||null);
+  if(!r.cambio) return;   // ya estaba así: un toque de más no cambia nada
+  markDirty(); renderDegustacion();
+  avisoDeshacerDeg('Lote '+lote+': '+(estado==='ok'?'OK':'NO OK')+'.', lote, r.previo);
+}
+function quitarDegEstado(lote){
+  const r=PM().Deg.quitarEstado(DATOS.degustaciones, lote, mesDeg());
+  if(!r.cambio) return;
+  markDirty(); renderDegustacion();
+  avisoDeshacerDeg('Lote '+lote+': degustación quitada.', lote, r.previo);
 }
 function setDegMotivo(lote, motivo){
   const dg=getDegRow(lote, mesDeg(), true);
+  if(dg.estado==='nook' && dg.motivo===motivo) return;   // ya estaba: no se desmarca con un toque
+  const previo=JSON.parse(JSON.stringify(dg));
   dg.estado='nook';
-  dg.motivo = (dg.motivo===motivo) ? null : motivo;          // re-clic = desmarcar
+  dg.motivo=motivo;
   if(dg.motivo!=='Otro') dg.motivo_detalle='';
   if(!dg.fecha) dg.fecha=($('degFecha').value||null);
   markDirty(); renderDegustacion();
+  avisoDeshacerDeg('Lote '+lote+': motivo '+motivo+'.', lote, previo.estado||previo.comentario||previo.motivo?previo:null);
+}
+/* Acción masiva: "Marcar OK los N filtrados". Solo toca los lotes sin degustar
+   este mes (nunca pisa un NO OK); el diálogo dice cuántos y cuáles. */
+let _degFiltrados=[];   // lotes que muestra la tabla ahora (los deja renderDegustacion)
+async function degMarcarOkFiltrados(){
+  const mes=mesDeg();
+  const plan=PM().Deg.planOkMasivo(DATOS.degustaciones, _degFiltrados, mes);
+  if(!plan.aMarcar.length){ aviso(_degFiltrados.length?'Los '+_degFiltrados.length+' lotes filtrados ya tienen degustación este mes.':'No hay lotes filtrados.',{tipo:'info'}); return; }
+  const omit=plan.omitidos.length?'\n\n'+plan.omitidos.length+' que ya tienen OK o NO OK no se tocan.':'';
+  const ok=await PM().confirmar({titulo:'Marcar OK '+plan.aMarcar.length+(plan.aMarcar.length===1?' lote':' lotes'),
+    texto:'Mes '+mes+'. Lotes: '+PM().Deg.resumenLotes(plan.aMarcar)+'.'+omit, si:'Marcar OK '+plan.aMarcar.length});
+  if(!ok) return;
+  const res=PM().Deg.marcarOkMasivo(DATOS.degustaciones, plan.aMarcar, mes, $('degFecha').value||null);
+  markDirty(); renderDegustacion();
+  aviso(res.n+(res.n===1?' lote marcado OK.':' lotes marcados OK.'), {tipo:'ok', deshacer:()=>{ PM().Deg.deshacerMasivo(DATOS.degustaciones, mes, res.previos); markDirty(); renderDegustacion(); }});
 }
 const ESTADOS_DEG=[{val:'sin',text:'Sin degustar'},{val:'ok',text:'OK'},{val:'nook',text:'NO OK'}];
 const COLS_DEG_FLT=[{k:'lote',label:'Lote'},{k:'id_origen',label:'ID Lote Origen'},{k:'variedad',label:'Variedad'},{k:'prensa',label:'Prensa'},
@@ -1213,6 +1357,8 @@ function renderDegustacion(){
   rows=rows.filter(fcDeg.pasa);
   rows=rows.filter(r=>filtroLlenado.deg.pasa(ml.get(+r.lote)));
   rows=sortRows(rows,sortDeg);
+  _degFiltrados=rows.map(r=>r.lote).filter(l=>l!=null);
+  const bm=$('btnDegOkMasivo'); if(bm){ const sinDeg=rows.filter(r=>!r.estado).length; bm.textContent='Marcar OK los '+sinDeg+' filtrados'; bm.disabled=!sinDeg||!!(window.CIW&&window.CIW.rol==='lector'); }
   const cols=[{k:'lote',label:'Lote',num:true},{k:'id_origen',label:'ID Lote Origen'},{k:'variedad',label:'Variedad'},{k:'prensa',label:'Prensa'},{k:'dias',label:'Días prensado',num:true}];
   let h='<thead><tr>'+cols.map(c=>{const ar=sortDeg.key===c.k?`<span class="arrow">${sortDeg.dir>0?'▲':'▼'}</span>`:''; return `<th data-k="${c.k}" class="${c.num?'num':''}">${c.label}${ar}${embudoHTML(fcDeg,c.k,c.label)}</th>`;}).join('')
     +`<th>Comentario</th><th>Estado${embudoHTML(fcDeg,'estado','Estado')}</th><th>Motivo (si NO OK)</th></tr></thead>`;
@@ -1231,7 +1377,8 @@ function renderDegustacion(){
       +`<td class="num">${r.dias==null?dash:r.dias+' d'}</td>`
       +`<td><input class="cell deg-com" data-degcom="${escA(r.lote)}" value="${escA(r.comentario||'')}" placeholder="comentario sensorial…"></td>`
       +`<td><div class="deg-estado"><button class="degbtn ok ${r.estado==='ok'?'active':''}" data-degestado="${escA(r.lote)}" data-e="ok">OK</button>`
-      +`<button class="degbtn nook ${r.estado==='nook'?'active':''}" data-degestado="${escA(r.lote)}" data-e="nook">NO OK</button></div></td>`
+      +`<button class="degbtn nook ${r.estado==='nook'?'active':''}" data-degestado="${escA(r.lote)}" data-e="nook">NO OK</button>`
+      +(r.estado?`<button class="degbtn quitar" data-degquitar="${escA(r.lote)}" title="Quitar la degustación de este lote">Quitar</button>`:'')+`</div></td>`
       +`<td>${mot}</td></tr>`;
   });
   tb+='</tbody>';
@@ -1324,11 +1471,14 @@ function renderMovLotes(){
    Mismo cálculo que Lotes (so2-prensas.js reutiliza sus módulos puros). La OT
    sale por la hoja Acción rápida en modo "por lote". */
 let so2Sel=new Set();
+let so2Inicial=false;
 const SO2_ORDEN_KEY='prensas_so2_orden';
 function renderSo2(){
   const q=($('buscaSo2').value||'').toLowerCase().trim();
   const soloCorr=$('so2SoloCorregir').checked;
   let rows=PM().proponerCorreccionesSo2(DATOS, lotesVis());
+  // La primera vez ya vienen elegidos los lotes que hay que corregir (SO2 por debajo del objetivo).
+  if(!so2Inicial){ so2Inicial=true; rows.forEach(r=>{ if(r.estado==='corregir') so2Sel.add(String(r.lote)); }); }
   if(q) rows=rows.filter(r=>[r.lote,r.variedad,r.prensa].some(v=>v!=null&&String(v).toLowerCase().includes(q)));
   const total=rows.length, aCorregir=rows.filter(r=>r.estado==='corregir').length;
   if(soloCorr) rows=rows.filter(r=>r.estado==='corregir');
@@ -1352,7 +1502,16 @@ function renderSo2(){
   }).join(''):'<tr><td colspan="12" style="padding:14px;color:var(--muted)">No hay lotes para mostrar con estos filtros.</td></tr>')+'</tbody>';
   $('tSo2').innerHTML=h+tb;
   $('so2Cnt').textContent=aCorregir+' a corregir de '+total+' lotes · '+so2Sel.size+' elegidos · techo '+PM().techoSo2Prensas(DATOS.config)+' ppm';
+  const nSel=todos.filter(r=>so2Sel.has(String(r.lote))).length;
+  $('btnSo2Orden').textContent=nSel?'Armar OT con los '+nSel+' elegidos →':'Armar OT con los elegidos →';
   $('btnSo2Orden').disabled=!!(window.CIW && window.CIW.rol==='lector');
+}
+/* Antes de salir a la hoja de la OT se guardan los cambios pendientes (sin preguntar);
+   solo si no se pudo guardar se pregunta si seguir. */
+async function guardarAntesDeArmar(){
+  if(!dirty) return true;
+  if(await guardar()) return true;
+  return PM().confirmar({titulo:'No se pudieron guardar los cambios', texto:'Quedan como borrador en este equipo. ¿Armar la OT igual?', si:'Armar igual'});
 }
 function so2ArmarOrden(){
   const props=PM().proponerCorreccionesSo2(DATOS, lotesVis()).filter(r=>r.estado==='corregir' && so2Sel.has(String(r.lote)));
@@ -1376,7 +1535,7 @@ function aplicarPropuestaSo2(){
 function setupSo2(){
   $('buscaSo2').oninput=renderSo2;
   $('so2SoloCorregir').onchange=renderSo2;
-  $('btnSo2Orden').onclick=()=>{ if(dirty && !confirm('Hay cambios sin guardar. Quedan como borrador en este equipo, pero conviene guardarlos antes. ¿Seguir?')) return; so2ArmarOrden(); };
+  $('btnSo2Orden').onclick=async()=>{ if(!await guardarAntesDeArmar()) return; so2ArmarOrden(); };
   const t=$('tSo2');
   t.addEventListener('change',e=>{
     const c=e.target.closest('[data-so2sel]');
@@ -1502,9 +1661,16 @@ function parseFecha(s, orden){
 }
 /* Tira de pasos de las cargas: 1 Pegar, 2 Revisar, 3 Cargar. */
 function marcarPaso(id, n){ document.querySelectorAll('#'+id+' li').forEach(li=>li.classList.toggle('on', +li.dataset.p===n)); }
+/* Pegar y listo: el pegado se analiza solo (sin botón "Analizar"), los repetidos
+   (misma huella lote+fecha+valores, js/carga-prensas.js) quedan marcados y no se
+   cargan, y un único botón "Cargar N análisis" carga Y guarda. */
+function limpiarCarga(){
+  cargaPreview=[]; $('tPreview').innerHTML=''; $('importMsg').innerHTML='';
+  $('btnConfirmarCarga').style.display='none'; marcarPaso('pasosCarga', 1);
+}
 function analizarPegado(){
   const txt=$('pasteArea').value; const msg=$('importMsg');
-  if(!txt.trim()){ msg.innerHTML='<div class="msg err">No hay datos pegados.</div>'; return; }
+  if(!txt.trim()){ limpiarCarga(); return; }
   let lines=txt.replace(/\r/g,'').split('\n').filter(l=>l.trim()!=='');
   if($('chkHeader').checked && lines.length) lines=lines.slice(1);
   const lotesSet=new Set(DATOS.lotes.map(l=>+l.lote));
@@ -1525,36 +1691,52 @@ function analizarPegado(){
     else if(!fecha){ estado='warn'; motivo='Sin fecha (se carga sin mes)'; }
     return {row,estado,motivo};
   });
-  const okN=cargaPreview.filter(p=>p.estado!=='err').length;
+  const repN=PM().marcarRepetidos(cargaPreview, DATOS.analisis);
+  const okN=PM().itemsACargar(cargaPreview).length;
   const errN=cargaPreview.filter(p=>p.estado==='err').length;
   const fmtTxt = ordenFechas==='mdy' ? 'mes/día (MM/DD, formato EEUU)' : 'día/mes (DD/MM)';
-  msg.innerHTML=`<div class="msg ${errN?'info':'ok'}">Detectadas <b>${cargaPreview.length}</b> filas · <b style="color:var(--ok)">${okN}</b> se cargan · <b style="color:var(--nook)">${errN}</b> descartadas (lote inexistente/ inválido).<br>Formato de fecha detectado: <b>${fmtTxt}</b>.</div>`;
+  msg.innerHTML=`<div class="msg ${errN||repN?'info':'ok'}">Detectadas <b>${cargaPreview.length}</b> filas · <b style="color:var(--ok)">${okN}</b> se cargan · <b style="color:var(--nook)">${errN}</b> descartadas (lote inexistente/ inválido)${repN?` · <b>${esc(PM().textoRepetidos(repN))}</b>`:''}.<br>Formato de fecha detectado: <b>${fmtTxt}</b>.</div>`;
   const cols=[['estado','']	,['lote','Lote'],['fecha','Fecha'],['ph','pH'],['av','AV'],['gluc','Gluc'],['malico','Málico'],['so2l','SO2 L'],['motivo','Estado']];
   let h='<thead><tr>'+cols.map(c=>`<th>${c[1]}</th>`).join('')+'</tr></thead><tbody>';
   h+=cargaPreview.map(p=>{
-    const pill=p.estado==='ok'?'<span class="pill ok">✓</span>':p.estado==='warn'?'<span class="pill warn">!</span>':'<span class="pill bad">✕</span>';
+    const pill=p.estado==='ok'?'<span class="pill ok">✓</span>':p.estado==='warn'?'<span class="pill warn">!</span>':p.estado==='dup'?'<span class="pill warn" title="Repetido: no se carga">=</span>':'<span class="pill bad">✕</span>';
     const e=v=>(v==null||v==='')?'—':esc(v);
-    return '<tr>'+`<td>${pill}</td><td class="num">${e(p.row.lote)}</td><td>${e(p.row.fecha)}</td><td class="num">${e(p.row.ph)}</td><td class="num">${e(p.row.av)}</td><td class="num">${e(p.row.gluc)}</td><td class="num">${e(p.row.malico)}</td><td class="num">${e(p.row.so2l)}</td><td style="color:var(--muted)">${esc(p.motivo)}</td>`+'</tr>';
+    return `<tr${p.estado==='dup'?' style="opacity:.55"':''}>`+`<td>${pill}</td><td class="num">${e(p.row.lote)}</td><td>${e(p.row.fecha)}</td><td class="num">${e(p.row.ph)}</td><td class="num">${e(p.row.av)}</td><td class="num">${e(p.row.gluc)}</td><td class="num">${e(p.row.malico)}</td><td class="num">${e(p.row.so2l)}</td><td style="color:var(--muted)">${esc(p.motivo)}</td>`+'</tr>';
   }).join('')+'</tbody>';
   $('tPreview').innerHTML=h;
-  $('btnConfirmarCarga').style.display = okN>0?'inline-block':'none';
+  const b=$('btnConfirmarCarga');
+  b.textContent=PM().textoBotonCarga(okN);
+  b.style.display = okN>0?'inline-block':'none';
   marcarPaso('pasosCarga', 2);
 }
-function confirmarCarga(){
-  const validos=cargaPreview.filter(p=>p.estado!=='err');
-  if(!validos.length) return;
-  for(const p of validos){
-    const r=p.row;
-    DATOS.analisis.push({lote:r.lote, mes:monthOf(r.fecha), fecha:r.fecha, etanol:r.etanol, ph:r.ph, av:r.av,
-      gluc:r.gluc, malico:r.malico, lactico:r.lactico, at:r.at, azucar:r.azucar, revisar_av:null, brett:null,
-      aceticas:null, lacticas:null, levaduras:null, hongos:null, so2l:r.so2l, so2t:null, so2molec:null,
-      fecha_corr:null, so2_corr:null, th2:null, otro:null, ot:null});
-  }
+async function confirmarCarga(){
+  if(!cargaPreview.length) return;
+  PM().marcarRepetidos(cargaPreview, DATOS.analisis);   // por si algo cambió desde que se analizó
+  const items=PM().itemsACargar(cargaPreview);
+  const repN=cargaPreview.filter(p=>p.estado==='dup').length;
+  if(!items.length) return;
+  const nuevos=items.map(p=>PM().nuevoAnalisis(p.row, monthOf(p.row.fecha)));
+  nuevos.forEach(a=>DATOS.analisis.push(a));
   markDirty();
-  $('importMsg').innerHTML=`<div class="msg ok">${validos.length} análisis agregados al historial. Acordate de <b>Guardar</b>.</div>`;
   $('pasteArea').value=''; $('tPreview').innerHTML=''; $('btnConfirmarCarga').style.display='none'; cargaPreview=[];
   marcarPaso('pasosCarga', 3);
   initMesSelectors();
+  const rep=repN?' '+PM().textoRepetidos(repN)+'.':'';
+  $('importMsg').innerHTML=`<div class="msg ok">${nuevos.length} análisis agregados al historial.${esc(rep)}</div>`;
+  const ok=await guardar();   // cargar = guardar: un solo clic
+  if(ok) $('importMsg').innerHTML=`<div class="msg ok">${nuevos.length} análisis cargados y guardados.${esc(rep)}</div>`;
+  else $('importMsg').innerHTML=`<div class="msg err">${nuevos.length} análisis cargados pero <b>sin guardar</b>: tocá <b>Guardar cambios</b> arriba.</div>`;
+  aviso(nuevos.length+(nuevos.length===1?' análisis cargado.':' análisis cargados.')+rep, {tipo:ok?'ok':'mal', deshacer:()=>{
+    nuevos.forEach(a=>{ const i=DATOS.analisis.indexOf(a); if(i>=0) DATOS.analisis.splice(i,1); });
+    markDirty(); initMesSelectors(); renderActive(); guardarAuto();
+    limpiarCarga();
+  }});
+}
+let _tAnalisis=null;
+/* Analiza solo al pegar/escribir (con un respiro para no recalcular por tecla). */
+function analizarSoloPegado(demora){
+  clearTimeout(_tAnalisis);
+  _tAnalisis=setTimeout(()=>{ if(DATOS) analizarPegado(); }, demora);
 }
 
 /* ===================== CARGAR AGREGADOS ===================== */
@@ -1906,6 +2088,8 @@ function activarVista(v, op={}){
   if(!$('v-'+v)) return;
   // La pantalla queda en la URL (#analisis…, shared/pantalla-url.js): el F5
   // vuelve a ella y Atrás a la anterior. En modo órdenes, no.
+  // Salir de una pantalla con cambios sin guardar los guarda (sin diálogos).
+  const actual=document.querySelector('.view.active'); if(actual && actual.id!=='v-'+v) guardarAuto();
   if(!op.sinHistorial && !enModoOrdenesP() && window.CIWPantalla) CIWPantalla.anotarPantalla(v);
   const masBtn=$('masBtn');
   const b=document.querySelector('.tabs [data-v="'+v+'"]');
@@ -1917,6 +2101,7 @@ function activarVista(v, op={}){
   masBtn.textContent=enMas?(b?b.textContent:v):'Más';
   // Antes de que cargar() traiga los datos no hay qué dibujar: lo dibuja él.
   if(listo) renderActive();
+  if(v==='cargar') setTimeout(()=>{ const t=$('pasteArea'); if(t) t.focus(); },0);
 }
 function setupTabs(){
   const masBtn=$('masBtn'), masMenu=$('masMenu');
@@ -1983,6 +2168,7 @@ function setup(){
   setupSolapas();
   setupConfig();
   setupSo2();
+  setupNookAcciones();
   $('btnMovLotes').onclick=cargarMovLotes;
   $('btnCintaRoja').hidden=!puedeCintaRoja();
   $('btnCintaRoja').onclick=abrirEscanerCinta;
@@ -1991,7 +2177,8 @@ function setup(){
   $('btnHistorial').onclick=verHistorial;
   $('btnConectar').onclick=mostrarQR;
   $('selMes').onchange=()=>{ _gf('selMes',$('selMes').value); renderActive(); };
-  $('btnGuardar').onclick=()=>guardar();   // ojo: sin argumento (el click pasaría el evento como "forzar")
+  $('btnGuardar').onclick=()=>guardar();
+  $('btnSinGuardar').onclick=()=>guardar();   // ojo: sin argumento (el click pasaría el evento como "forzar")
   $('btnExport').onclick=async()=>{ if(dirty){ if(!await guardar())return; } (window.CIW_EXPORTAR_ASISTENTE||CIW_EXPORTAR)('prensas', DATOS); };
   $('buscaLotes').oninput=()=>{ _gf('buscaLotes',$('buscaLotes').value); renderLotes(); }; $('btnAddLote').onclick=()=>{ DATOS.lotes.unshift({lote:null,variedad:null,origen:null,ig:null,id_origen:null,ot_prensado:null,litros:null,dia_prensado:null,prensa:null,so2_agregado:null,comentario:null,accion:null,comentario2:null,accion2:null}); markDirty(); renderLotes(); };
   $('buscaAna').oninput=()=>{ _gf('buscaAna',$('buscaAna').value); renderAnalisis(); };
@@ -2003,9 +2190,11 @@ function setup(){
   if(!$('degFecha').value){ const d=new Date(),z=n=>String(n).padStart(2,'0'); $('degFecha').value=`${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())}`; }
   $('buscaDeg').oninput=()=>{ _gf('buscaDeg',$('buscaDeg').value); renderDegustacion(); };
   $('btnLimpiarFltDeg').onclick=limpiarFiltrosDeg;
+  $('btnDegOkMasivo').onclick=degMarcarOkFiltrados;
   $('selMesDeg').onchange=()=>{ _gf('selMesDeg',$('selMesDeg').value); renderDegustacion(); };
   (()=>{ const td=$('tDeg');
     td.addEventListener('click',e=>{
+      const bq=e.target.closest('[data-degquitar]'); if(bq){ quitarDegEstado(bq.dataset.degquitar); return; }
       const be=e.target.closest('[data-degestado]'); if(be){ setDegEstado(be.dataset.degestado, be.dataset.e); return; }
       const bm=e.target.closest('[data-degmotivo]'); if(bm){ setDegMotivo(bm.dataset.degmotivo, bm.dataset.m); return; }
     });
@@ -2127,7 +2316,8 @@ function setup(){
   $('relMapaChips').addEventListener('click',e=>{ const b=e.target.closest('[data-delmapa]'); if(!b)return;
     rellenoMapas.splice(+b.dataset.delmapa,1); pintarMapaChips(); pintarRelleno(); });
   $('btnImprimirRelleno').onclick=()=>imprimirOrdenPrensas('prensas-rellenos');
-  $('btnAddAna').onclick=()=>{ DATOS.analisis.unshift({lote:null,mes:null,fecha:null,etanol:null,ph:null,av:null,gluc:null,malico:null,lactico:null,at:null,azucar:null,so2l:null,so2t:null,ot:null}); markDirty(); renderAnalisis(); };
+  $('anaFecha').value=hoyISO();
+  $('formAnaSuelto').addEventListener('submit', guardarAnalisisSuelto);
   // agregados
   if(!$('agrFecha').value){ const d=new Date(),z=n=>String(n).padStart(2,'0'); $('agrFecha').value=`${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())}`; }
   $('agrUnidad').value=unidadPorTipo($('agrTipo').value);
@@ -2162,9 +2352,12 @@ function setup(){
   $('btnAnalizarAgr').onclick=analizarPegadoAgr;
   $('btnConfirmarCargaAgr').onclick=confirmarCargaAgr;
   $('agrFileCsv').onchange=e=>{ const f=e.target.files[0]; if(!f)return; const rd=new FileReader(); rd.onload=()=>{$('agrPasteArea').value=rd.result; analizarPegadoAgr();}; rd.readAsText(f); };
-  $('pasteArea').addEventListener('input',()=>marcarPaso('pasosCarga',1));
+  $('pasteArea').addEventListener('input',()=>analizarSoloPegado(300));
+  $('pasteArea').addEventListener('paste',()=>analizarSoloPegado(0));
+  $('chkHeader').addEventListener('change',()=>{ if(DATOS) analizarPegado(); });
+  $('btnCargarRapido').onclick=()=>activarVista('cargar');
   $('agrPasteArea').addEventListener('input',()=>marcarPaso('pasosCargaAgr',1));
-  $('btnAnalizar').onclick=analizarPegado; $('btnConfirmarCarga').onclick=confirmarCarga;
+  $('btnConfirmarCarga').onclick=confirmarCarga;
   $('fileCsv').onchange=e=>{ const f=e.target.files[0]; if(!f)return; const rd=new FileReader(); rd.onload=()=>{$('pasteArea').value=rd.result; analizarPegado();}; rd.readAsText(f); };
   setInterval(vigilarEstado, 60000);   // vigilancia periódica de conflictos
   // Los módulos compartidos llegan por js/puente.js (type=module, corre después

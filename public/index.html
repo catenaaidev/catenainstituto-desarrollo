@@ -46,6 +46,10 @@
   .rapidas a{display:inline-flex;align-items:center;gap:8px;padding:10px 16px;border:1px solid var(--line);border-radius:999px;background:#fff;font-size:13.5px;font-weight:500;transition:border-color .2s,transform .2s}
   .rapidas a:hover{border-color:var(--mal);transform:translateY(-1px)}
   .rapidas b{color:var(--mal);font-weight:600}
+  .al .acc{align-self:flex-start;margin-top:auto;display:inline-flex;align-items:center;min-height:36px;padding:6px 14px;border-radius:999px;background:var(--mal);color:#fff;font-size:13px;font-weight:600}
+  .al .acc:hover{filter:brightness(1.1)}
+  .al .acc + .ver{margin-top:0}
+  .al .acc ~ .ver{margin-top:2px}
   .tit p{margin:0 0 6px;font-size:12px;letter-spacing:.2em;text-transform:uppercase;color:var(--muted)}
   h1{font-family:var(--serif);font-weight:600;font-size:clamp(40px,5.4vw,72px);line-height:1;margin:0;letter-spacing:-.015em;text-wrap:balance}
   h1 em{color:var(--mal)}
@@ -152,6 +156,7 @@
 
 <main class="in">
   <div class="tit"><p id="fecha"></p><h1><span id="hola">Hola</span>, ¿qué hacemos <em>hoy</em>?</h1><p class="sub">Tocá una tarjeta para entrar. Lo que cargás se guarda solo.</p></div>
+  <nav id="rapidas" class="rapidas" aria-label="Accesos rápidos" hidden></nav>
   <section id="estado" class="estado" aria-labelledby="estado-t" hidden>
     <details id="estado-alertas" class="estado-panel" open>
       <summary><span class="estado-titulo"><span class="estado-encabezado" id="estado-t">Estado de hoy</span><span id="estado-recuento" class="estado-recuento"></span></span><span class="estado-accion" aria-hidden="true"><span class="estado-mostrar">Mostrar</span><span class="estado-ocultar">Ocultar</span><span class="estado-flecha"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg></span></span></summary>
@@ -236,12 +241,32 @@ const NIVELES = { alto: 'Alto', medio: 'Medio', info: 'Info' };
 const NOMBRE_MODULO = { prensas: 'Prensas', lotes: 'Lotes', barriles: 'Barricas', vendimia: 'Vendimia', ordenes: 'Órdenes' };
 const enlaceSeguro = u => (typeof u === 'string' && u.startsWith('/') && !u.startsWith('//')) ? u : '/';
 
+/* Accesos rápidos y acción directa de cada alerta: la lógica (y su test) está en
+   /ordenes/js/portal-accesos.js. Si no carga, el portal sigue igual, sin atajos. */
+let PA = null, MODULOS_YO = {};
+const CLAVE_USOS = 'ciw.inicio.rapidas.usos';
+const leerUsos = () => { try { return JSON.parse(localStorage.getItem(CLAVE_USOS)) || {}; } catch (_) { return {}; } };
+function dibujarRapidas() {
+  const nav = document.getElementById('rapidas');
+  if (!PA) return;
+  const lista = PA.accesosRapidos(MODULOS_YO, leerUsos());
+  nav.innerHTML = lista.map(a => '<a href="' + esc(enlaceSeguro(a.href)) + '" data-uso="' + esc(a.id) + '">' + esc(a.nombre) + '</a>').join('');
+  nav.hidden = !lista.length;
+}
+document.getElementById('rapidas')?.addEventListener('click', e => {
+  const a = e.target.closest('a[data-uso]');
+  if (!a || !PA) return;
+  try { localStorage.setItem(CLAVE_USOS, JSON.stringify(PA.sumarUso(leerUsos(), a.dataset.uso))); } catch (_) {}
+});
+
 function tarjetaAlerta(a) {
   const nivel = NIVELES[a.nivel] ? a.nivel : 'info';
+  const acc = PA ? PA.accionDeAlerta(a, MODULOS_YO) : null;
   return '<li class="al ' + nivel + '">' +
     '<span class="nv">' + esc(NIVELES[nivel]) + ' <span class="mod">· ' + esc(NOMBRE_MODULO[a.modulo] || a.modulo) + '</span></span>' +
     '<span class="tt">' + esc(a.titulo) + '</span>' +
     '<span class="dt">' + esc(a.detalle) + '</span>' +
+    (acc ? '<a class="acc" href="' + esc(enlaceSeguro(acc.href)) + '">' + esc(acc.texto) + '</a>' : '') +
     '<a class="ver" href="' + esc(enlaceSeguro(a.enlace)) + '">Ver<span class="sr-only"> ' + esc(a.titulo) + '</span> →</a>' +
     '</li>';
 }
@@ -814,6 +839,8 @@ try { Constelacion.iniciar(document.getElementById('cv')); } catch (e) { /* sin 
     const conAcceso = MODULOS.filter(m => rolDe(m, yo.modulos)).length;
     lista.innerHTML = MODULOS.map(m => tarjeta(m, rolDe(m, yo.modulos))).join('');
     engancharOpciones(lista);
+    MODULOS_YO = yo.modulos || {};
+    try { PA = await import('/ordenes/js/portal-accesos.js'); dibujarRapidas(); } catch (_) { PA = null; }
     if (conAcceso > 0) cargarTablero();
 
     if (conAcceso === 0) {

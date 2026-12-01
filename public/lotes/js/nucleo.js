@@ -212,8 +212,8 @@ export function cerrarPaso(){
 function _nuevaFoto(){ _foto = _datos ? tomarFoto(_datos) : null; }
 
 const NOMBRE_VISTA = {
-  lotes: 'Lotes', analisis: 'Análisis', movimientos: 'Movimientos', so2: 'Registro de corrección de SO₂', config: 'Config',
-  orden: 'Orden de muestras', ordencorr: 'Orden de corrección', agregados: 'Otros agregados',
+  lotes: 'Lotes', analisis: 'Análisis', movimientos: 'Movimientos', so2: 'Registro de correcciones hechas', config: 'Config',
+  orden: 'Orden de muestras', ordencorr: 'Corregir SO₂/TH2 (emitir OT)', agregados: 'Otros agregados',
   cargar: 'Cargar', ficha: 'Ficha',
   dashboard: 'Dashboard', tablero: 'Tablero', cruce: 'Cruce',
 };

@@ -7,14 +7,16 @@ import { cargarDatos, mostrarTab, refrescarAvisos, refrescarInfo,
          cargarDashboard, $, registrarInit, invalidarVistas, invalidarDashMap,
          renderActivo, DATOS, arrancarEnVivo, irALote, pantallaDeUrl,
          vistaActiva, vistaAntesDeFicha, enModoOrdenes } from './js/nucleo.js';
+import { avisar } from './js/dialogos.js';
 import { limpiarFiltrosMulti } from './js/tabla.js';
 import { montarSelectorAnios } from './js/selector-anios.js';
 import { montarMas } from './js/barra-lotes.js';
 import { loteDeHash } from './js/ficha-url.js';
 import { descargarDocumentoCompleto } from './js/exportar-completo.js';
+import { buscarLotes, etiquetaLote, loteUnico } from './js/ux-clics.js';
 
 import './js/vista-dashboard.js';
-import { renderLotes, agregarLote, ordenarLotes, descLotes, instLotes, resetLlenado,
+import { renderLotes, agregarLote, descLotes, instLotes, resetLlenado,
          ajustarAnchosLotes, resetAnchosLotes, buscaLotesGuardado, guardarBuscaLotes,
          olvidarFiltrosLotes } from './js/vista-lotes.js';
 import './js/vista-ficha.js';
@@ -52,14 +54,38 @@ document.addEventListener('DOMContentLoaded', async () => {
     e.preventDefault();
     const v = $('buscarLoteNum').value.trim();
     if (!v) return;
+    /* Por numero, ID/nombre, variedad o vasija: si lo escrito identifica un
+     * solo lote se abre su ficha; si coinciden varios, se filtra la tabla de
+     * Lotes con ese texto (nada de "no existe" cuando hay candidatos). */
+    const uno = loteUnico(DATOS().lotes, v);
+    if (!uno){
+      const n = buscarLotes(DATOS().lotes, v, 500).length;
+      if (!n){ avisar('Ningún lote coincide con «' + v + '». Probá con el número, la variedad o la vasija.', { tipo: 'mal' }); return; }
+      $('buscaLotes').value = v;
+      guardarBuscaLotes(v);
+      mostrarTab('lotes');
+      renderLotes();
+      avisar(n + ' lotes coinciden con «' + v + '»: elegí uno en la tabla.', { tipo: 'info' });
+      $('buscarLoteNum').blur();
+      return;
+    }
     $('buscarLoteNum').value = '';
     $('buscarLoteNum').blur();      // en el celular baja el teclado
-    irALote(v);
+    irALote(String(uno.lote).trim());
+  });
+  /* Elegir una sugerencia de la lista abre la ficha sin apretar Enter. */
+  $('buscarLoteNum').addEventListener('input', e => {
+    const v = e.target.value.trim();
+    if (!v || e.inputType !== 'insertReplacementText' && e.inputType !== undefined) return;
+    if ((DATOS().lotes || []).some(l => String(l.lote ?? '').trim() === v)) $('buscarLote').requestSubmit();
   });
   registrarInit(() => {
+    /* Cada sugerencia es el numero (lo que queda escrito) con la etiqueta
+     * "Variedad · ID · en vasija": el navegador filtra por ambos. */
     $('buscarLoteLista').innerHTML = (DATOS().lotes || [])
-      .map(l => String(l.lote ?? '').trim()).filter(Boolean)
-      .map(l => '<option value="' + l.replace(/"/g, '&quot;') + '">').join('');
+      .filter(l => String(l.lote ?? '').trim())
+      .map(l => '<option value="' + String(l.lote).trim().replace(/"/g, '&quot;') + '" label="' +
+        etiquetaLote(l).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;') + '">').join('');
   });
   /* Atrás / Adelante del navegador: la URL dice a qué pantalla (o ficha) volver.
      Sin hash es la de entrada: Lotes. */
@@ -167,7 +193,6 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   /* nuevo lote (asistente) y ordenar los lotes nuevos que quedaron arriba */
   $('btnAddLote').addEventListener('click', () => agregarLote());
-  $('btnOrdenarLotes').addEventListener('click', () => ordenarLotes());
 
   /* configuración */
   $('btnAgregarVariedad').addEventListener('click', () => agregarVariedadConfig());

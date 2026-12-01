@@ -2,6 +2,8 @@
 // Todas las reglas las valida el servidor; acá se muestran y se cargan.
 import {graficoSVG,normVasija,CAMPOS_ID} from './v6.js?v=10';
 import {fichaVasija,datosRegistro,presente,curvaResumen} from './resumen.js?v=1';
+import {OTRA,opcionesVasija,resolverVasija,contarPendientes,ordenPestanas,leerRecibio,recordarRecibio,datosCorregibles,armarCorreccion,aDatetimeLocal,armarCorreccionHora,motivoObligatorio,motivoPhVerde} from './clics.js?v=1';
+import {pedirDatos} from './dialogos-v.js?v=1';
 
 const $ = id => document.getElementById(id);
 function h(tag, attrs = {}, ...hijos) {
@@ -54,7 +56,7 @@ export function crearPanel({api, ciw, abrirDocumentos, ocultarDocumentos, avisar
     L = d; P = d.permisos;
     if (!d.vasijas.some(v => v.vasija === vasija)) vasija = d.vasijas[0]?.vasija || '';
     if (tab) pestana = tab;
-    raiz.hidden = false; render();
+    raiz.hidden = false; render(); globalThis.vendimiaContador?.();
   }
   const V = () => L.vasijas.find(v => v.vasija === vasija);
   const phLocal=(valor,natural)=>{const n=String(valor??'').trim(), v=Number(n.replace(',','.')); const norm=x=>String(x||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();const g=(L.criterio?.grupos||[]).filter(x=>!!x.natural===natural&&x.variedades.some(y=>norm(y)===norm(L.info.variedad||L.ing.variedad)));if(!n||!Number.isFinite(v)||v<2||v>5)return ['gris','Ingresá un pH válido'];if(g.length!==1)return ['gris','Sin criterio aprobado para esta variedad'];const [max,esp]=g[0].mosto;return [v<=max?'verde':'rojo',`pH ${v} · máximo ${max} · esperado ${esp}`];};
@@ -64,9 +66,26 @@ export function crearPanel({api, ciw, abrirDocumentos, ocultarDocumentos, avisar
   const valores = form => Object.fromEntries(new FormData(form));
   const campo = (label, name, attrs = {}) => h('label', {class: 'v7-campo'}, label, attrs.tipo === 'select' ? h('select', {name,required:attrs.required}, ...attrs.opciones.map(o => h('option', {value: o,selected:attrs.value===o}, o))) : attrs.tipo === 'textarea' ? h('textarea', {name, rows: 2}) : h('input', {name, type: attrs.type || 'text', inputmode: attrs.num ? 'decimal' : null, step: attrs.num ? 'any' : null, value: attrs.value ?? (/^(?:.*_)?(?:responsable|emitio|emitió)$/.test(name) ? (ciw.nombre || ciw.email || '') : ''), required: attrs.required, placeholder: attrs.ph}));
 
+  // Vasija: siempre una lista (las del lote, el padrón conocido) y "Otra" explícita. Nunca texto libre directo.
+  function campoVasija(name, {value = '', etiqueta = 'Vasija', excluir = [], base = [], otra = true} = {}) {
+    const op = opcionesVasija([...base, ...(L?.vasijas || []).map(x => x.vasija)], L?.padron_vasijas || [], {excluir});
+    const grupo = (t, xs) => xs.length ? h('optgroup', {label: t}, ...xs.map(v => h('option', {value: v}, v))) : null;
+    const nuevo = h('input', {name: name + '__otra', placeholder: 'Nombre de la vasija nueva', maxlength: 80, hidden: true, autocomplete: 'off'});
+    const mostrar = o => { nuevo.hidden = !o; nuevo.required = o; };
+    const sel = h('select', {name, required: true, onchange: e => { const o = e.target.value === OTRA; mostrar(o); if (o) nuevo.focus?.(); }},
+      h('option', {value: ''}, 'Elegí la vasija…'), grupo('En este lote', op.lote), grupo('Otras vasijas conocidas', op.padron), otra ? h('option', {value: OTRA}, 'Otra vasija (escribir el nombre)…') : null);
+    const n = normVasija(value), hallada = [...op.lote, ...op.padron].find(v => normVasija(v) === n);
+    sel.value = hallada ?? (!op.hay && otra ? OTRA : '');
+    if (sel.value === OTRA) mostrar(true);
+    return h('label', {class: 'v7-campo'}, etiqueta, sel, nuevo);
+  }
+
   function render() {
     if (!L) return;
     const info = L.info, v = V(), pend = leerCola().filter(x => x.body?.periodo_id === L.ing.periodo_id || x.path.includes('/ot/'));
+    const proxTab = v ? etapaSiguiente(v.proxima.clave) : null, tabs = ordenPestanas({proxima: proxTab, actual: pestana});
+    const botonTab = ([k, t]) => h('button', {type: 'button', 'aria-pressed': String(pestana === k), 'data-proxima': k === proxTab ? '1' : null, onclick: () => { pestana = k; render(); }}, t);
+    const nav = h('nav', {class: 'v7-tabs'}, ...tabs.visibles.map(botonTab), tabs.mas.length ? h('details', {class: 'v7-mas'}, h('summary', {}, 'Más etapas (' + tabs.mas.length + ')'), h('div', {class: 'v7-tabs-mas'}, ...tabs.mas.map(botonTab))) : null);
     raiz.replaceChildren(...[
       h('div', {class: 'v7-cab'},
         h('div', {}, h('div', {class: 'v7-lote'}, 'Lote ', h('b', {}, L.ing.lote), info.demo ? chip('rojo', 'DEMOSTRACIÓN') : null),
@@ -77,8 +96,7 @@ export function crearPanel({api, ciw, abrirDocumentos, ocultarDocumentos, avisar
       L.faltan.length ? h('div', {class: 'v7-falta'}, `Faltan datos de identificación: ${L.faltan.join(', ').replace(/_/g, ' ')}. `, editarId ? h('button', {class: 'ci-btn chico', type: 'button', onclick: editarId}, 'Completar') : null) : null,
       pend.length ? h('div', {class: 'v7-falta'}, `${pend.length} acción(es) PENDIENTE(S) de sincronizar en esta tablet: todavía no están confirmadas.`) : null,
       h('div', {class: 'v7-vasijas'}, h('span', {class: 'muted'}, 'Vasija:'), ...L.vasijas.map(x => h('button', {type: 'button', class: 'v7-vas', 'aria-pressed': String(x.vasija === vasija), onclick: () => { vasija = x.vasija; render(); }}, x.vasija)), !L.vasijas.length ? h('span', {class: 'muted'}, 'todavía no hay vasijas: cargala en el análisis inicial') : null),
-      h('nav', {class: 'v7-tabs'}, ...[['resumen', 'Resumen'], ['ingreso','1 · Ingreso y molienda'], ['analisis', '2 · Análisis iniciales'], ['aprobacion', '3 · Aprobación técnica'], ['correccion', '4 · Corrección pH'], ['confirmacion', '5 · Confirmación pH'], ['siembra', '6 · OT Siembra'], ['nutrientes', '7 · OT Nutrientes'], ['control', 'Control'], ['movimientos', 'Movimientos'], ['finfa', 'Evaluación fin FA'], ['descube', '11 · Desvine / descube'], ['ordenes', 'Todas las OT'], ['documentos', 'Documentos e historial']]
-        .map(([k, t]) => h('button', {type: 'button', 'aria-pressed': String(pestana === k), onclick: () => { pestana = k; render(); }}, t))),
+      nav,
       h('section', {class: 'v7-cuerpo'}, ...vista())].filter(Boolean));
     if (pestana === 'documentos') abrirDocumentos(); else ocultarDocumentos();
   }
@@ -129,11 +147,12 @@ export function crearPanel({api, ciw, abrirDocumentos, ocultarDocumentos, avisar
     const estadoOT=o=>ESTADO_OT[o.estado]||o.estado;
     const estadoImp=o=>{const t=(L.trabajos||[]).filter(t=>t.ot_id===o.id).at(-1);return t?ESTADO_IMP[t.estado]||t.estado:'Sin envío registrado';};
     const merma=presente(f.datos.merma)?fmt(f.datos.merma)+' '+fmt(f.datos.merma_unidad):null;
+    const selVas=h('label',{class:'v7-campo'},'Vasija',h('select',{'aria-label':'Vasija del gráfico',onchange:e=>{vasija=e.target.value;render();}},...L.vasijas.map(x=>h('option',{value:x.vasija,selected:x.vasija===vasija},x.vasija))));
+    const evolucion=card('Evolución de fermentación','Mediciones de la vasija seleccionada por fecha y hora real. No se inventan puntos ni se completan faltantes.',ir('control','Cargar / consultar control'),selVas,rango,desdeResumen&&hastaResumen&&desdeResumen>hastaResumen?h('p',{class:'rs-vacio'},'La fecha desde es posterior a la fecha hasta.'):null,h('div',{class:'rs-charts'},...graficos));
     return [h('header',{class:'rs-titulo'},h('div',{},h('h2',{},'Ficha técnica del lote'),h('p',{class:'muted'},'Información consolidada del lote · detalle de vasija '+vasija)),ir(etapaSiguiente(v.proxima.clave),'Continuar: próxima acción')),
-      overview,
+      evolucion,overview,
       card('Recepción y rendimiento · vasija '+vasija,f.inicial?'Muestra '+fechaHora(f.inicial.fecha_muestra)+' · '+(f.inicial.responsable||f.inicial.autor||''):'Sin análisis inicial',ir('analisis','Ver análisis inicial'),h('div',{class:'rs-metricas'},metDatos('kg_recibidos','Kg recibidos','kg'),met('Merma de llenado',merma,'',merma?'Análisis inicial':presente(f.datos.merma_unidad)?'Unidad registrada: '+f.datos.merma_unidad+' · falta valor numérico':'Pendiente de carga'),metDatos('litros_estimados','Litros estimados','L'),metDatos('numero_pesada','Número de pesada',''),metDatos('bins','Bins',''))),
       card('Últimos datos de laboratorio','Último valor disponible de cada parámetro, con su propia fecha de muestra. No implica aprobación técnica.',ir('control','Ver control'),h('div',{class:'rs-metricas'},...mediciones)),
-      card('Evolución de fermentación','Mediciones de la vasija seleccionada por fecha y hora real. No se inventan puntos ni se completan faltantes.',ir('control','Cargar / consultar control'),rango,desdeResumen&&hastaResumen&&desdeResumen>hastaResumen?h('p',{class:'rs-vacio'},'La fecha desde es posterior a la fecha hasta.'):null,h('div',{class:'rs-charts'},...graficos)),
       card('Estado técnico y decisiones','Criterios y decisiones guardados por el servidor',ir('aprobacion','Ver aprobación'),h('div',{class:'rs-estados'},chip(v.ph.estado,v.ph.texto),chip(v.fin_fa.regla==='provisoria'?'gris':v.fin_fa.estado,'Fin FA: '+v.fin_fa.texto),v.fin_fa.regla==='provisoria'?h('small',{},'Fin FA: regla provisional, no equivale a confirmación técnica.'):null),tabla(['Fecha','Decisión','Autor','Motivo'],[...f.decisiones].reverse().map(d=>[fechaHora(d.fecha),({no_requiere_th2:'No requiere TH2',confirmar_ph:'Confirmación de pH',fin_fa:'Fin FA confirmado'})[d.tipo]||d.tipo,d.autor,d.motivo||'—']),'Sin decisiones registradas.')),
       card('Órdenes de trabajo','Estado de ejecución e impresión · vasija '+vasija,ir('ordenes','Ver todas las OT'),tabla(['Número','Tipo','Estado','Programación','Impresión'],[...f.ots].reverse().map(o=>[h('button',{class:'ci-btn chico',type:'button',onclick:()=>abrirOT(o.id)},o.numero),TIPO_OT[o.tipo]||o.tipo,estadoOT(o),fechaHora(o.programada_para),estadoImp(o)]),'Sin órdenes de trabajo para esta vasija.')),
       card('Agregados realizados y planificados','Las cantidades ejecutadas no se confunden con las recetas aprobadas.',ir('control','Ver agregados'),h('h4',{},'Ejecutados'),tabla(['Fecha real','Producto','Cantidad real','OT'],ag.filter(o=>o.estado==='ejecutada').map(o=>[fechaHora(o.ejecucion?.fecha_real),o.ejecucion?.producto,`${fmt(o.ejecucion?.cantidad)} ${o.ejecucion?.unidad||''}`,o.numero]),'Sin agregados ejecutados.'),h('h4',{},'Pendientes / parciales'),tabla(['Producto','Cantidad prevista','Estado','OT'],ag.filter(o=>!['ejecutada','cancelada'].includes(o.estado)).map(o=>[o.datos?.producto||TIPO_OT[o.tipo],`${fmt(o.datos?.cantidad)} ${o.datos?.unidad||''}`,estadoOT(o),o.numero]),'Sin agregados pendientes.')),
@@ -173,12 +192,12 @@ export function crearPanel({api, ciw, abrirDocumentos, ocultarDocumentos, avisar
     if (!ini) {
       if(!puedeCargar())return [...out,h('p',{class:'muted'},'No hay análisis inicial disponible para consultar.')];
       const f = h('form', {class: 'v7-form', onsubmit: accion(async () => {
-        const x = valores(f), num = ['kg_recibidos', 'merma', 'brix', 'ph', 'at', 'nfa', 'npa', 'litros_estimados', 'so2t', 'acido_malico', 'temperatura', 'bins'];
-        const datos = Object.fromEntries(Object.entries(x).filter(([k, val]) => val !== '' && !['vasija', 'fecha', 'responsable', 'observaciones'].includes(k)).map(([k, val]) => [k, num.includes(k) ? Number(String(val).replace(',', '.')) : val]));
-        const guardado = await enviar('/registros', {op: uuid(), periodo_id: L.ing.periodo_id, vasija: x.vasija, tipo: 'analisis_inicial', fecha_muestra: x.fecha, datos, responsable: x.responsable, observaciones: x.observaciones}, {encolable: true});
-        if(guardado.pendiente)throw Error('Pendiente de sincronizar.'); vasija = x.vasija; pestana = 'aprobacion';
+        const x = valores(f), vas = resolverVasija(x, 'vasija'), num = ['kg_recibidos', 'merma', 'brix', 'ph', 'at', 'nfa', 'npa', 'litros_estimados', 'so2t', 'acido_malico', 'temperatura', 'bins'];
+        const datos = Object.fromEntries(Object.entries(x).filter(([k, val]) => val !== '' && !['vasija', 'vasija__otra', 'fecha', 'responsable', 'observaciones'].includes(k)).map(([k, val]) => [k, num.includes(k) ? Number(String(val).replace(',', '.')) : val]));
+        const guardado = await enviar('/registros', {op: uuid(), periodo_id: L.ing.periodo_id, vasija: vas, tipo: 'analisis_inicial', fecha_muestra: x.fecha, datos, responsable: x.responsable, observaciones: x.observaciones}, {encolable: true});
+        if(guardado.pendiente)throw Error('Pendiente de sincronizar.'); vasija = vas; pestana = 'aprobacion';
       }, 'Análisis inicial guardado.')},
-        bloque('Recepción y pesada',campo('Número de pesada','numero_pesada'),campo('Kg recibidos','kg_recibidos',{num:1}),campo('Vasija FA *','vasija',{value:vasija,required:true}),campo('Merma de llenado','merma',{num:1}),campo('Unidad de merma','merma_unidad',{tipo:'select',opciones:['kg','L','cm']})),
+        bloque('Recepción y pesada',campo('Número de pesada','numero_pesada'),campo('Kg recibidos','kg_recibidos',{num:1}),campoVasija('vasija',{value:vasija,etiqueta:'Vasija FA *'}),campo('Merma de llenado','merma',{num:1}),campo('Unidad de merma','merma_unidad',{tipo:'select',opciones:['kg','L','cm']})),
         bloque('Muestra y análisis de laboratorio',campo('Fecha y hora de muestreo *','fecha',{type:'datetime-local',value:ahoraLocal(),required:true}),campo('Brix inicial','brix',{num:1}),campo('pH inicial','ph',{num:1}),campo('AcT inicial (g/L)','at',{num:1}),campo('OenoFOSS (resultado / referencia)','oenofoss'),campo('Grupo de criterios','tipo_vino',{tipo:'select',opciones:['PPAC','Vinos naturales'],value:L.info.natural?'Vinos naturales':'PPAC'}),campo('NPA (unidad a confirmar)','npa',{num:1}),campo('Responsable','responsable',{value:ciw.nombre||ciw.email||''})),
         bloque('Rendimiento',campo('Litros estimados (L)','litros_estimados',{num:1})),h('p',{class:'muted'},'Litros estimados: ingresar el valor aprobado. La fórmula de cálculo aún no está configurada.'),
         h('details',{class:'v9-complementarios'},h('summary',{},'Datos complementarios de las planillas originales'),bloque('Datos complementarios',campo('Bins','bins',{num:1}),campo('Tipo de vasija','tipo_vasija'),campo('NFA (mg/L)','nfa',{num:1}),campo('SO₂ total (mg/L)','so2t',{num:1}),campo('Ácido málico (g/L)','acido_malico',{num:1}),campo('Temperatura (°C)','temperatura',{num:1}))),
@@ -194,8 +213,10 @@ export function crearPanel({api, ciw, abrirDocumentos, ocultarDocumentos, avisar
     if(!ini)return [...out,h('p',{class:'v7-bloq'},'Falta el análisis inicial.'),ir('analisis','Ir al análisis')];
     const d=lectura(ini);out.push(h('div',{class:'v7-card'},h('h3',{},'Datos a revisar'),h('div',{class:'v9-valores'},...['kg_recibidos','merma','merma_unidad','brix','ph','at','npa'].map(k=>valorFicha(k,d,ini))),ir('analisis','Ver análisis completo')));
     if(ots.length||dec.length)return [...out,...dec,...(ots.length?[listaOT(ots)]:[]),ir(ots.length?'correccion':'confirmacion',ots.length?'Ir a corrección de pH →':'Ir a confirmación de pH →')];
-    if(P.tecnico&&V()?.ph.estado==='verde'&&V()?.proxima.clave==='revision_tecnica') out.push(ir('confirmacion','pH dentro del criterio · confirmar y preparar siembra'));
-    return [...out,P.tecnico&&V()?.proxima.clave==='revision_tecnica'?formRevision():h('p',{class:'v7-bloq'},'Esperando revisión del técnico.')];
+    const pendiente=P.tecnico&&V()?.proxima.clave==='revision_tecnica';
+    // pH verde: la decisión (queda registrada) y la confirmación van en un solo formulario, en este orden.
+    if(pendiente&&V().ph.estado==='verde')return [...out,formConfirmarPh(registrosV(),{guiado:true}),h('details',{class:'v9-complementarios'},h('summary',{},'Prefiero corregir con ácido tartárico (TH2)'),formRevision())];
+    return [...out,pendiente?formRevision():h('p',{class:'v7-bloq'},'Esperando revisión del técnico.')];
   }
   function vistaCorreccion(){
     const out=[cabPaso('4','Corrección de pH (opcional)','Ejecutá la OT de ácido tartárico y registrá el análisis posterior.')], ots=deV(L.ots).filter(o=>o.tipo==='th2'&&o.estado!=='cancelada'), dec=decisiones('no_requiere_th2');
@@ -210,7 +231,8 @@ export function crearPanel({api, ciw, abrirDocumentos, ocultarDocumentos, avisar
     const out=[cabPaso('5','Confirmación de pH','Seleccioná una medición válida y aprobá la receta antes de emitir la OT de siembra.')], v=V(), dec=decisiones('confirmar_ph'), regs=registrosV();
     if(dec.length)return [...out,...dec,ir('siembra','Ver OT de siembra →')];
     if(v)out.push(h('article',{class:'v7-card'},h('h3',{},'Criterio de pH'),chip(v.ph.estado,v.ph.texto),v.ph.criterio_version?h('p',{class:'muted'},'Versión: '+v.ph.criterio_version):null));
-    if(v?.proxima.clave==='confirmar_ph'||(v?.proxima.clave==='revision_tecnica'&&v.ph.estado==='verde')){if(puedeCargar())out.push(h('details',{class:'v9-complementarios'},h('summary',{},'Registrar otra medición de pH'),formPost()));if(P.tecnico)out.push(formConfirmarPh(regs));else out.push(h('p',{class:'v7-bloq'},'Esperando confirmación del técnico.'));}else out.push(h('p',{class:'v7-bloq'},v?.proxima.texto||'Falta el análisis inicial.'),ir(etapaSiguiente(v?.proxima.clave),'Ir a la etapa pendiente'));
+    if(v?.proxima.clave==='revision_tecnica'&&v.ph.estado==='verde'&&P.tecnico)out.push(h('p',{class:'v7-bloq'},'Falta registrar la decisión técnica. Se hace junto con esta confirmación, en un solo formulario, en Aprobación técnica.'),ir('aprobacion','Ir a decisión técnica y confirmación →'));
+    else if(v?.proxima.clave==='confirmar_ph'){if(puedeCargar())out.push(h('details',{class:'v9-complementarios'},h('summary',{},'Registrar otra medición de pH'),formPost()));if(P.tecnico)out.push(formConfirmarPh(regs));else out.push(h('p',{class:'v7-bloq'},'Esperando confirmación del técnico.'));}else out.push(h('p',{class:'v7-bloq'},v?.proxima.texto||'Falta el análisis inicial.'),ir(etapaSiguiente(v?.proxima.clave),'Ir a la etapa pendiente'));
     return out;
   }
   function vistaOrdenTipo(tipo,titulo,desc){const ots=deV(L.ots).filter(o=>o.tipo===tipo);return [cabPaso(tipo==='siembra'?'6':'7',titulo.replace(/^\d+ · /,''),desc),listaOT(ots),!ots.length?ir(tipo==='siembra'?'confirmacion':'siembra','Ir a la etapa anterior'):null].filter(Boolean);}
@@ -221,11 +243,14 @@ export function crearPanel({api, ciw, abrirDocumentos, ocultarDocumentos, avisar
       x.observaciones ? h('p', {}, x.observaciones) : null,
       h('button', {class: 'ci-btn chico', type: 'button', onclick: () => corregir(x, d)}, 'Corregir'));
   }
-  function corregir(x, d) {
-    const k = prompt('¿Qué dato querés corregir? (' + Object.keys(d).join(', ') + ')'); if (!k) return;
-    const val = prompt(`Nuevo valor de ${k} (antes: ${d[k] ?? 'vacío'})`); if (val === null) return;
-    const motivo = prompt('Motivo de la corrección (queda registrado)') || '';
-    accion(() => enviar(`/registros/${x.id}/corregir`, {version: x.version, datos: {[k]: val}, motivo}), 'Corrección guardada. El valor anterior quedó en el historial.')();
+  async function corregir(x, d) {
+    const lista = datosCorregibles(d);
+    if (!lista.length) { avisar('Este registro no tiene datos para corregir.', true); return; }
+    const r = await pedirDatos({titulo: 'Corregir registro', texto: 'Elegí el dato, escribí el valor nuevo y el motivo. El valor anterior queda en el historial.', si: 'Guardar corrección', validar: v => armarCorreccion(d, v),
+      campos: [{name: 'clave', label: 'Dato a corregir', tipo: 'select', valor: lista[0].clave, requerido: true, opciones: lista.map(i => ({valor: i.clave, texto: i.clave.replace(/_/g, ' ') + ' · actual: ' + (i.actual || 'vacío')}))}, {name: 'valor', label: 'Nuevo valor'}, {name: 'motivo', label: 'Motivo', tipo: 'textarea', requerido: true}]});
+    if (!r) return;
+    const c = armarCorreccion(d, r);
+    accion(() => enviar(`/registros/${x.id}/corregir`, {version: x.version, datos: c.datos, motivo: c.motivo}), 'Corrección guardada. El valor anterior quedó en el historial.')();
   }
   function formRevision() {
     let modo = null;
@@ -260,13 +285,14 @@ export function crearPanel({api, ciw, abrirDocumentos, ocultarDocumentos, avisar
   }
   const extraReceta=(x,p)=>Object.keys(x).filter(k=>new RegExp('^'+p+'a[0-9]+_producto$').test(k)).map(k=>{const pre=k.slice(0,-8);return {producto:x[k],dosis:x[pre+'dosis'],unidad_dosis:x[pre+'unidad_dosis']};});
   const sacar = (x, p) => Object.fromEntries(Object.entries(x).filter(([k]) => k.startsWith(p)).map(([k, v]) => [k.slice(p.length), v]));
-  function formConfirmarPh(regs) {
+  function formConfirmarPh(regs, {guiado = false} = {}) {
     const conPh = regs.filter(x => (typeof x.datos === 'string' ? JSON.parse(x.datos) : x.datos).ph !== undefined);
-    const f = h('form', {class: 'v7-form', onsubmit: accion(async () => { const x = valores(f); await enviar('/tecnico/confirmar-ph', {op: uuid(), periodo_id: L.ing.periodo_id, vasija, registro_id: x.registro_id, receta: sacar(x, 's_'), receta_nutrientes: sacar(x, 'n_'), adicionales_siembra:extraReceta(x,'s_'), adicionales_nutrientes:extraReceta(x,'n_'), calculo_litros:x.calculo_litros, revisado:x.revisado==='on'}); pestana='siembra'; }, 'pH confirmado. La OT de siembra se emitió y se envió a la cola de impresión.')},
-      h('h3', {}, 'Confirmar pH para siembra'),
+    const f = h('form', {class: 'v7-form', onsubmit: accion(async () => { const x = valores(f); if (guiado) await enviar('/tecnico/no-requiere', {op: uuid(), periodo_id: L.ing.periodo_id, vasija, revisado: x.revisado === 'on', motivo: x.motivo}); const cuerpo = {op: uuid(), periodo_id: L.ing.periodo_id, vasija, registro_id: x.registro_id, receta: sacar(x, 's_'), receta_nutrientes: sacar(x, 'n_'), adicionales_siembra:extraReceta(x,'s_'), adicionales_nutrientes:extraReceta(x,'n_'), calculo_litros:x.calculo_litros, revisado:x.revisado==='on'}; try { await enviar('/tecnico/confirmar-ph', cuerpo); } catch (err) { if (guiado) { pestana = 'confirmacion'; await recargar(); throw new Error('La decisión técnica ya quedó registrada, falta confirmar el pH. ' + err.message); } throw err; } pestana='siembra'; }, 'pH confirmado. La OT de siembra se emitió y se envió a la cola de impresión.')},
+      h('h3', {}, guiado ? 'Decisión técnica y confirmación de pH' : 'Confirmar pH para siembra'), guiado ? h('p', {class: 'muted'}, 'El pH está dentro del criterio. Se registra primero la decisión “no requiere corrección” y enseguida se confirma el pH y se emite la siembra.') : null,
+      guiado ? h('label', {class: 'v7-campo'}, 'Decisión: no requiere corrección. Motivo *', h('textarea', {name: 'motivo', rows: 2, required: true}, motivoPhVerde(V()?.ph.texto))) : null,
       h('label', {class: 'v7-campo'}, 'Medición de pH', h('select', {name: 'registro_id', required: true}, ...conPh.reverse().map(x => { const d = typeof x.datos === 'string' ? JSON.parse(x.datos) : x.datos; return h('option', {value: x.id}, `pH ${d.ph} · ${fechaHora(x.fecha_muestra)} · ${x.tipo.replace('_', ' ')}`); }))),
       h('label',{class:'v7-check'},h('input',{type:'checkbox',name:'revisado',required:true}),' Revisé kilos, merma y análisis de esta vasija.'),campo('Litros confirmados de esta vasija *','calculo_litros',{num:1,required:true,value:inicialV()?lectura(inicialV()).litros_estimados??'':''}),h('p',{class:'muted'},'Confirmá los litros y las dosis aprobadas. La cantidad se calcula, no se deduce del pH.'),receta('s_', 'Receta de siembra (levadura)'), receta('n_', 'Receta de nutrientes', true),
-      h('button', {class: 'ci-btn primario grande'}, 'Confirmar pH y emitir OT de siembra'));
+      h('button', {class: 'ci-btn primario grande'}, guiado ? 'Registrar decisión, confirmar pH y emitir OT de siembra' : 'Confirmar pH y emitir OT de siembra'));
     const calcular=()=>{const x=valores(f), l=Number(String(x.calculo_litros).replace(',','.'));for(const el of f.querySelectorAll('[data-calculo]')){const pre=el.dataset.calculo;const d=Number(String(x[pre+'dosis']).replace(',','.')),u=x[pre+'unidad_dosis'],q=d*l/(u.endsWith('/hL')?100:1);el.textContent='Cantidad: '+(d>0&&l>0&&Number.isFinite(q)?Number(q.toFixed(6))+' '+u.split('/')[0]:'—');}};f.addEventListener('input',calcular);f.addEventListener('change',calcular);calcular();
     return f;
   }
@@ -287,41 +313,55 @@ export function crearPanel({api, ciw, abrirDocumentos, ocultarDocumentos, avisar
   }
   async function abrirOT(id) {
     const d = await api('/ot/' + id), o = d.ot, dlg = $('dialog-ot'), cuerpo = $('ot-cuerpo');
-    const recarga = async () => { dlg.close(); if (L) await recargar(); if (window.vendimiaMisOrdenes) window.vendimiaMisOrdenes(); };
-    const act = (fn, ok) => async e => { e.preventDefault(); try { await fn(); avisar(ok); await recarga(); } catch (err) { avisar(err.message, true); } };
+    const refrescar = async () => { if (L) await recargar(); if (window.vendimiaMisOrdenes) window.vendimiaMisOrdenes(); };
+    const recarga = async () => { dlg.close(); await refrescar(); };
+    const enSitio = async () => { await refrescar(); await abrirOT(id); };
+    const act = (fn, ok, {sitio = false} = {}) => async e => { e?.preventDefault?.(); try { await fn(); avisar(ok); await (sitio ? enSitio() : recarga()); } catch (err) { avisar(err.message, true); } };
     const datos = Object.entries(o.datos || {}).filter(([k, v]) => v !== '' && v !== null && typeof v !== 'object');
-    const partes = [h('h2', {}, `OT ${o.numero} · ${TIPO_OT[o.tipo]}`), h('p', {}, chip('azul', ESTADO_OT[o.estado]), ` · vasija ${o.vasija} · versión ${o.version}`),
+    const cabeza = [h('h2', {}, `OT ${o.numero} · ${TIPO_OT[o.tipo]}`), h('p', {}, chip('azul', ESTADO_OT[o.estado]), ` · vasija ${o.vasija} · versión ${o.version}`)];
+    const detalle = [
       h('dl', {class: 'v7-dl'}, ...datos.flatMap(([k, v]) => [h('dt', {}, k.replace(/_/g, ' ')), h('dd', {}, String(v))])),...(o.datos.adicionales||[]).map(a=>h('p',{},`${a.producto} · ${a.dosis} ${a.unidad_dosis} → ${a.cantidad} ${a.unidad}`)),...(o.ejecucion?.adicionales||[]).map(a=>h('p',{},`Ejecutado: ${a.producto} · ${a.cantidad} ${a.unidad}`)),
       o.programada_para ? h('p', {}, `Programada para ${fechaHora(o.programada_para)} · ${restante(o.programada_para)}`) : null,
       o.ejecucion ? h('p', {class: 'v7-ok'}, `Ejecutó ${o.ejecucion.ejecutor} · real ${fechaHora(o.ejecucion.fecha_real)} · registrado ${fechaHora(o.ejecucion.registrado)} · ${o.ejecucion.producto || ''} ${o.ejecucion.cantidad ?? ''} ${o.ejecucion.unidad || ''} ${o.ejecucion.lote_insumo ? '· lote ' + o.ejecucion.lote_insumo : ''} ${o.ejecucion.completa ? '' : '· PARCIAL'}`) : null,
+      o.ejecucion?.vasija_cambiada ? h('p', {class: 'v7-bloq'}, `Vasija cambiada por el técnico: de ${o.ejecucion.vasija_cambiada.de} a ${o.ejecucion.vasija_cambiada.a}.`) : null,
       h('div', {class: 'v7-acc'}, h('a', {class: 'ci-btn', href: `/vendimia/api/ot/${o.id}/documento`, target: '_blank', rel: 'noopener'}, 'Imprimir / ver documento'),
         !['borrador', 'programada', 'cancelada'].includes(o.estado) ? h('button', {class: 'ci-btn', type: 'button', onclick: act(() => api(`/ot/${o.id}/reimprimir`, {op: uuid()}), 'Reimpresión enviada a la cola con el mismo número de OT.')}, 'Reimprimir (cola)') : null)];
-    if (d.trabajos.length) partes.push(h('h4', {}, 'Impresión'), h('ul', {}, ...d.trabajos.map(t => h('li', {}, `${fechaHora(t.creado)} · v${t.version}${t.reimpresion ? ' · reimpresión' : ''} · ${ESTADO_IMP[t.estado]}${t.error ? ' · ' + t.error : ''} `, ['enviado', 'en_cola', 'tomado'].includes(t.estado) ? h('button', {class: 'ci-btn chico', type: 'button', onclick: act(() => api(`/impresion/${t.id}/confirmar`, {}), 'Impresión confirmada.')}, 'Salió en papel') : null))));
+    const impresion = d.trabajos.length ? [h('h4', {}, 'Impresión'), h('ul', {}, ...d.trabajos.map(t => h('li', {}, `${fechaHora(t.creado)} · v${t.version}${t.reimpresion ? ' · reimpresión' : ''} · ${ESTADO_IMP[t.estado]}${t.error ? ' · ' + t.error : ''} `, ['enviado', 'en_cola', 'tomado'].includes(t.estado) ? h('button', {class: 'ci-btn chico', type: 'button', onclick: act(() => api(`/impresion/${t.id}/confirmar`, {}), 'Impresión confirmada.')}, 'Salió en papel') : null)))] : [];
+    // El operario ve primero lo que tiene que hacer: la ejecución va arriba del detalle.
+    const ejecucion = [];
     if (P.operario && ['emitida', 'en_ejecucion', 'parcial'].includes(o.estado)) {
-      const f = h('form', {class: 'v7-form', onsubmit: act(async () => { const x = valores(f); const r = await enviar(`/ot/${o.id}/ejecutar`, {op: f.dataset.op, completa: x.completa === 'si', fecha_real: x.fecha_real, producto: x.producto, cantidad: x.cantidad, unidad: x.unidad, lote_insumo: x.lote_insumo, vasija: x.vasija, observaciones: x.observaciones, adicionales:(o.datos.adicionales||[]).map((a,i)=>({cantidad:x['extra_cantidad_'+i],lote_insumo:x['extra_lote_'+i]}))}, {encolable: true}); if (r.pendiente) throw new Error('Quedó pendiente de sincronizar.'); }, 'Ejecución registrada.')},
-        h('h3', {}, 'Confirmar ejecución'), h('div', {class: 'v7-campos'}, campo('Fecha y hora real de ejecución', 'fecha_real', {type: 'datetime-local', value: ahoraLocal(), required: true}), campo('Producto utilizado', 'producto', {value: o.datos.producto || ''}), campo('Cantidad utilizada', 'cantidad', {num: 1, value: o.datos.cantidad || ''}), campo('Unidad', 'unidad', {value: o.datos.unidad || 'L'}), campo('Lote de insumo', 'lote_insumo'), campo('Vasija', 'vasija', {value: o.vasija}), campo('¿Quedó completa?', 'completa', {tipo: 'select', opciones: ['si', 'parcial']})),
-        ...(o.datos.adicionales||[]).map((a,i)=>bloque('Agregado · '+a.producto+' ('+a.unidad+')',campo('Cantidad real','extra_cantidad_'+i,{num:1,required:true,value:a.cantidad}),campo('Lote de insumo','extra_lote_'+i))),campo('Observaciones', 'observaciones', {tipo: 'textarea'}), h('button', {class: 'ci-btn primario grande'}, 'Confirmar ejecución'));
+      const vasijaCampo = P.tecnico ? campoVasija('vasija', {value: o.vasija, etiqueta: 'Vasija (solo el técnico puede cambiarla)', base: [o.vasija]}) : h('label', {class: 'v7-campo'}, 'Vasija (fija de la orden)', h('input', {value: o.vasija, disabled: true, readonly: true}));
+      const f = h('form', {class: 'v7-form', onsubmit: act(async () => { const x = valores(f); const vas = P.tecnico ? resolverVasija(x, 'vasija') : o.vasija; const r = await enviar(`/ot/${o.id}/ejecutar`, {op: f.dataset.op, completa: x.completa === 'si', fecha_real: x.fecha_real, producto: x.producto, cantidad: x.cantidad, unidad: x.unidad, lote_insumo: x.lote_insumo, vasija: vas, observaciones: x.observaciones, adicionales:(o.datos.adicionales||[]).map((a,i)=>({cantidad:x['extra_cantidad_'+i],lote_insumo:x['extra_lote_'+i]}))}, {encolable: true}); if (r.pendiente) throw new Error('Quedó pendiente de sincronizar.'); }, 'Ejecución registrada.')},
+        h('h3', {}, 'Confirmar ejecución'), h('div', {class: 'v7-campos'}, campo('Fecha y hora real de ejecución', 'fecha_real', {type: 'datetime-local', value: ahoraLocal(), required: true}), campo('Producto utilizado', 'producto', {value: o.datos.producto || ''}), campo('Cantidad utilizada', 'cantidad', {num: 1, value: o.datos.cantidad || ''}), campo('Unidad', 'unidad', {value: o.datos.unidad || 'L'}), campo('Lote de insumo', 'lote_insumo'), vasijaCampo, campo('¿Quedó completa?', 'completa', {tipo: 'select', opciones: ['si', 'parcial']})),
+        ...(o.datos.adicionales||[]).map((a,i)=>bloque('Agregado · '+a.producto+' ('+a.unidad+')',campo('Cantidad real','extra_cantidad_'+i,{num:true,required:true,value:a.cantidad}),campo('Lote de insumo','extra_lote_'+i))),campo('Observaciones', 'observaciones', {tipo: 'textarea'}), h('button', {class: 'ci-btn primario grande'}, 'Confirmar ejecución'));
       f.dataset.op = uuid();
-      partes.push(o.estado === 'emitida' ? h('button', {class: 'ci-btn', type: 'button', onclick: act(() => api(`/ot/${o.id}/iniciar`, {op: uuid()}), 'Orden iniciada.')}, 'Indicar inicio') : null, f,
-        h('button', {class: 'ci-btn', type: 'button', onclick: act(async () => { const t = prompt('Describí la incidencia'); if (!t) throw new Error('Sin texto: no se registró.'); await api(`/ot/${o.id}/incidencia`, {op: uuid(), texto: t}); }, 'Incidencia registrada.')}, 'Registrar incidencia'));
+      ejecucion.push(o.estado === 'emitida' ? h('button', {class: 'ci-btn', type: 'button', onclick: act(() => api(`/ot/${o.id}/iniciar`, {op: uuid()}), 'Orden iniciada: pasó a En ejecución.', {sitio: true})}, 'Indicar inicio') : null, f,
+        h('button', {class: 'ci-btn', type: 'button', onclick: async () => { const r = await pedirDatos({titulo: 'Registrar incidencia', texto: 'Queda anotada en la trazabilidad de la OT.', campos: [{name: 'texto', label: '¿Qué pasó?', tipo: 'textarea', requerido: true}], si: 'Registrar'}); if (!r) return; await act(() => api(`/ot/${o.id}/incidencia`, {op: uuid(), texto: r.texto}), 'Incidencia registrada.', {sitio: true})(); }}, 'Registrar incidencia'));
     }
+    const tecnico = [];
     if (P.tecnico && ['borrador', 'aprobada', 'programada', 'emitida', 'en_ejecucion', 'parcial'].includes(o.estado)) {
       const f = h('form', {class: 'v7-form', onsubmit: act(async () => { const x = valores(f); await api(`/ot/${o.id}/${o.estado === 'borrador' ? 'aprobar' : 'editar'}`, {version: o.version, datos: x, motivo: x.motivo}); }, o.estado === 'borrador' ? 'Receta aprobada.' : 'OT modificada: quedó registrada la versión anterior.')},
         h('h3', {}, o.estado === 'borrador' ? 'Aprobar receta' : 'Modificar datos aprobados'), h('div', {class: 'v7-campos'}, ...['producto', 'dosis', 'unidad_dosis', 'cantidad', 'unidad', 'responsable'].map(k => campo(k.replace('_', ' '), k, {value: o.datos[k] || ''})), campo('Instrucciones', 'instrucciones', {value: o.datos.instrucciones || ''})),
         o.estado !== 'borrador' ? campo('Motivo del cambio *', 'motivo', {required: true}) : null, h('button', {class: 'ci-btn primario'}, o.estado === 'borrador' ? 'Aprobar' : 'Guardar nueva versión'));
-      partes.push(f, h('button', {class: 'ci-btn peligro', type: 'button', onclick: act(async () => { const m = prompt('Motivo de la cancelación'); if (!m) throw new Error('Sin motivo: no se canceló.'); await api(`/ot/${o.id}/cancelar`, {motivo: m}); }, 'OT cancelada.')}, 'Cancelar OT'));
+      tecnico.push(f, h('button', {class: 'ci-btn peligro', type: 'button', onclick: async () => { const r = await pedirDatos({titulo: 'Cancelar la OT ' + o.numero, texto: 'La orden queda cancelada, igual que sus movimientos solicitados.', campos: [{name: 'motivo', label: 'Motivo de la cancelación', tipo: 'textarea', requerido: true}], si: 'Cancelar la OT', no: 'Volver', peligro: true}); if (!r) return; await act(() => api(`/ot/${o.id}/cancelar`, {motivo: motivoObligatorio(r.motivo, 'la cancelación')}), 'OT cancelada.')(); }}, 'Cancelar OT'));
     }
-    if (P.tecnico && o.estado === 'ejecutada' && o.tipo === 'siembra') partes.push(h('button', {class: 'ci-btn', type: 'button', onclick: act(async () => { const f = prompt('Nueva fecha y hora real (AAAA-MM-DDTHH:MM)'); const m = f && prompt('Motivo'); if (!f || !m) throw new Error('Sin cambios.'); await api(`/ot/${o.id}/corregir-ejecucion`, {fecha_real: f, motivo: m}); }, 'Ejecución corregida; los nutrientes se reprogramaron si correspondía.')}, 'Corregir hora de ejecución'));
-    partes.push(h('h4', {}, 'Trazabilidad'), h('ul', {class: 'v7-mini'}, ...d.eventos.map(e => h('li', {}, `${fechaHora(e.fecha)} · v${e.version} · ${e.evento.replace(/_/g, ' ')} · ${e.autor}`))));
-    cuerpo.replaceChildren(...partes.filter(Boolean)); dlg.showModal();
+    if (P.tecnico && o.estado === 'ejecutada' && o.tipo === 'siembra') tecnico.push(h('button', {class: 'ci-btn', type: 'button', onclick: async () => { const r = await pedirDatos({titulo: 'Corregir hora de ejecución', texto: 'Elegí la fecha y hora real. Los nutrientes se reprograman si corresponde.', campos: [{name: 'fecha', label: 'Nueva fecha y hora real', tipo: 'datetime-local', valor: aDatetimeLocal(o.ejecucion?.fecha_real), requerido: true}, {name: 'motivo', label: 'Motivo', tipo: 'textarea', requerido: true}], si: 'Guardar', validar: v => armarCorreccionHora(v)}); if (!r) return; const c = armarCorreccionHora(r); await act(() => api(`/ot/${o.id}/corregir-ejecucion`, c), 'Ejecución corregida; los nutrientes se reprogramaron si correspondía.')(); }}, 'Corregir hora de ejecución'));
+    const traza = [h('h4', {}, 'Trazabilidad'), h('ul', {class: 'v7-mini'}, ...d.eventos.map(e => h('li', {}, `${fechaHora(e.fecha)} · v${e.version} · ${e.evento.replace(/_/g, ' ')} · ${e.autor}`)))];
+    cuerpo.replaceChildren(...[...cabeza, ...ejecucion, ...detalle, ...impresion, ...tecnico, ...traza].filter(Boolean)); if (!dlg.open) dlg.showModal();
+  }
+
+  async function pendientes() {
+    const d = await api('/mis-ordenes'), dlg = $('dialog-ot');
+    pintarPendientes($('ot-cuerpo'), d, id => abrirOT(id).catch(e => avisar(e.message, true)));
+    if (!dlg.open) dlg.showModal();
   }
 
   // ---------- control ----------
   function vistaControl() {
     const regs = deV(L.registros).filter(x => !x.anulado && !lectura(x).plan_movimientos);
-    const f = h('form', {class: 'v7-form', onsubmit: accion(() => { const x = valores(f), datos = {}; for (const k of ['brix', 'temperatura', 'az_gl', 'ph', 'az_red', 'av']) if (x[k] !== '') datos[k] = Number(String(x[k]).replace(',', '.')); datos.muestra_120ml=x.muestra_120ml==='on'?'Sí':'No'; datos.recibio=x.recibio; datos.emitio=x.responsable; if (x.operacion) { datos.operacion = x.operacion; datos.tiempo = x.tiempo; } return enviar('/registros', {op: uuid(), periodo_id: L.ing.periodo_id, vasija: x.vasija || vasija, tipo: 'control', fecha_muestra: x.fecha, datos, responsable: x.responsable, observaciones: x.observaciones}, {encolable: true}); }, 'Control guardado.')},
-      h('h3', {}, 'RCI 14 · Registro de control de temperatura y Brix'), h('div', {class: 'v7-campos'}, campo('Fecha y hora de medición', 'fecha', {type: 'datetime-local', value: ahoraLocal(), required: true}), campo('Vasija', 'vasija', {value: vasija, required: true}), campo('Brix', 'brix', {num: 1}), campo('Temperatura (°C)', 'temperatura', {num: 1}), campo('Azúcar (g/L)', 'az_gl', {num: 1}), campo('pH', 'ph', {num: 1}), campo('Az. red.', 'az_red', {num: 1}), campo('AV', 'av', {num: 1}),
-        h('label', {class: 'v7-campo'}, 'Operación', h('select', {name: 'operacion'}, h('option', {value: ''}, '—'), ...OPERACIONES.map(o => h('option', {}, o)))), campo('Tiempo (min)', 'tiempo', {num: 1}), campo('Emitió / responsable', 'responsable', {value: ciw.nombre || ciw.email || ''}),campo('Recibió','recibio'),h('label',{class:'v7-check'},h('input',{type:'checkbox',name:'muestra_120ml'}),' Muestra 120 ml tomada')),
+    const f = h('form', {class: 'v7-form', onsubmit: accion(() => { const x = valores(f), datos = {}; for (const k of ['brix', 'temperatura', 'az_gl', 'ph', 'az_red', 'av']) if (x[k] !== '') datos[k] = Number(String(x[k]).replace(',', '.')); datos.muestra_120ml=x.muestra_120ml==='on'?'Sí':'No'; datos.recibio=x.recibio; datos.emitio=x.responsable; recordarRecibio(ciw.email, x.recibio); const vasCtl = resolverVasija(x, 'vasija'); if (x.operacion) { datos.operacion = x.operacion; datos.tiempo = x.tiempo; } return enviar('/registros', {op: uuid(), periodo_id: L.ing.periodo_id, vasija: vasCtl, tipo: 'control', fecha_muestra: x.fecha, datos, responsable: x.responsable, observaciones: x.observaciones}, {encolable: true}); }, 'Control guardado.')},
+      h('h3', {}, 'RCI 14 · Registro de control de temperatura y Brix'), h('div', {class: 'v7-campos'}, campo('Fecha y hora de medición', 'fecha', {type: 'datetime-local', value: ahoraLocal(), required: true}), campoVasija('vasija', {value: vasija}), campo('Brix', 'brix', {num: 1}), campo('Temperatura (°C)', 'temperatura', {num: 1}), campo('Azúcar (g/L)', 'az_gl', {num: 1}), campo('pH', 'ph', {num: 1}), campo('Az. red.', 'az_red', {num: 1}), campo('AV', 'av', {num: 1}),
+        h('label', {class: 'v7-campo'}, 'Operación', h('select', {name: 'operacion'}, h('option', {value: ''}, '—'), ...OPERACIONES.map(o => h('option', {}, o)))), campo('Tiempo (min)', 'tiempo', {num: 1}), campo('Emitió / responsable', 'responsable', {value: ciw.nombre || ciw.email || ''}),campo('Recibió','recibio',{value:leerRecibio(ciw.email)}),h('label',{class:'v7-check'},h('input',{type:'checkbox',name:'muestra_120ml'}),' Muestra 120 ml tomada')),
       campo('Observaciones', 'observaciones', {tipo: 'textarea'}), h('button', {class: 'ci-btn primario grande'}, 'Guardar control'));
     const desde = h('input', {type: 'date'}), graf = h('div', {}), tabla = h('div', {class: 'v6-tabla-w'});
     const pintar = () => {
@@ -343,11 +383,11 @@ export function crearPanel({api, ciw, abrirDocumentos, ocultarDocumentos, avisar
   // ---------- movimientos ----------
   function formOT(tipo, titulo) {
     const mov = tipo !== 'agregado';
-    const f = h('form', {class: 'v7-form', onsubmit: accion(() => { const x = valores(f); return enviar('/tecnico/ot', {op: uuid(), periodo_id: L.ing.periodo_id, vasija, tipo: x.tipo || tipo, datos: {...x, total: x.total === 'on'}}); }, 'OT emitida y enviada a la cola de impresión.')},
+    const f = h('form', {class: 'v7-form', onsubmit: accion(() => { const x = valores(f); if (mov) { x.origen = vasija; x.destino = resolverVasija(x, 'destino'); if (normVasija(x.destino) === normVasija(vasija)) throw Error('El destino tiene que ser otra vasija distinta del origen.'); } delete x.destino__otra; return enviar('/tecnico/ot', {op: uuid(), periodo_id: L.ing.periodo_id, vasija, tipo: x.tipo || tipo, datos: {...x, total: x.total === 'on'}}); }, 'OT emitida y enviada a la cola de impresión.')},
       h('h3', {}, titulo), h('div', {class: 'v7-campos'},
         tipo === 'descube' ? campo('Tipo', 'tipo', {tipo: 'select', opciones: ['descube', 'desvinado']}) : null,
         tipo === 'descube' ? campo('Tipo de vinificación', 'tipo_vinificacion', {ph: 'Ej. tinto, rosado'}) : null,
-        mov ? campo('Origen', 'origen', {value: vasija}) : null, mov ? campo('Destino *', 'destino', {required: true}) : null,
+        mov ? h('label', {class: 'v7-campo'}, 'Origen (vasija seleccionada)', h('input', {value: vasija, disabled: true, readonly: true})) : null, mov ? campoVasija('destino', {etiqueta: 'Destino *', excluir: [vasija]}) : null,
         tipo === 'movimiento' ? campo('Tipo de movimiento', 'tipo_mov', {tipo: 'select', opciones: ['trasiego', 'división', 'unión', 'corte', 'bajada a barricas']}) : null,
         mov ? campo('Fecha y hora prevista', 'fecha', {type: 'datetime-local', value: ahoraLocal()}) : campo('Producto', 'producto'),
         !mov ? campo('Dosis', 'dosis', {num: 1}) : null, !mov ? campo('Unidad de dosis', 'unidad_dosis', {tipo: 'select', opciones: ['g/hL', 'g/L', 'mL/hL']}) : null,
@@ -360,12 +400,12 @@ export function crearPanel({api, ciw, abrirDocumentos, ocultarDocumentos, avisar
   function planMovimientos(){
     const horas=['14:00','18:00','22:00','06:00'], ops=['','P','PS','J','C','DE','RC','RA','Rcm','Clapé a Clapé','Hielo','R1','R2','Mojar sombrero + Hielo','Otro'];
     const registros=registrosV().filter(r=>lectura(r).plan_movimientos);
-    const f=h('form',{class:'v7-form',onsubmit:accion(async()=>{const x=valores(f),d={plan_movimientos:'RCI 08',fecha_plan:x.fecha_plan,emitio:x.responsable,recibio:x.recibio};for(let i=0;i<horas.length;i++){d['tipo_'+i]=x['tipo_'+i];d['tiempo_'+i]=x['tiempo_'+i];}if(!horas.some((_,i)=>d['tipo_'+i]))throw Error('Indicá al menos una operación.');await enviar('/registros',{op:uuid(),periodo_id:L.ing.periodo_id,vasija,tipo:'control',fecha_muestra:ahoraLocal(),datos:d,responsable:x.responsable,observaciones:x.observaciones},{encolable:true});},'Plan de movimientos guardado.')},h('h3',{},'Planilla movimientos de vasijas · RCI 08'),h('p',{class:'muted'},'Plan por vasija. No cambia su ubicación ni registra un trasiego ejecutado. El turno de 06:00 corresponde al día siguiente.'),campo('Fecha del plan','fecha_plan',{type:'date',value:ahoraLocal().slice(0,10),required:true}),...horas.map((hora,i)=>bloque('Hora '+hora,campo('Tipo','tipo_'+i,{tipo:'select',opciones:ops}),campo('Tiempo / indicación','tiempo_'+i))),bloque('Responsables',campo('Emitió','responsable'),campo('Recibió','recibio')),h('p',{class:'muted'},'R1: 2 rotaciones completas; R2: 4 rotaciones completas. Bomba velocidad 2,5 para remontajes, según la planilla original.'),campo('Observaciones','observaciones',{tipo:'textarea'}),h('button',{class:'ci-btn primario grande'},'Guardar plan de movimientos'));
+    const f=h('form',{class:'v7-form',onsubmit:accion(async()=>{const x=valores(f),d={plan_movimientos:'RCI 08',fecha_plan:x.fecha_plan,emitio:x.responsable,recibio:x.recibio};recordarRecibio(ciw.email,x.recibio);for(let i=0;i<horas.length;i++){d['tipo_'+i]=x['tipo_'+i];d['tiempo_'+i]=x['tiempo_'+i];}if(!horas.some((_,i)=>d['tipo_'+i]))throw Error('Indicá al menos una operación.');await enviar('/registros',{op:uuid(),periodo_id:L.ing.periodo_id,vasija,tipo:'control',fecha_muestra:ahoraLocal(),datos:d,responsable:x.responsable,observaciones:x.observaciones},{encolable:true});},'Plan de movimientos guardado.')},h('h3',{},'Planilla movimientos de vasijas · RCI 08'),h('p',{class:'muted'},'Plan por vasija. No cambia su ubicación ni registra un trasiego ejecutado. El turno de 06:00 corresponde al día siguiente.'),campo('Fecha del plan','fecha_plan',{type:'date',value:ahoraLocal().slice(0,10),required:true}),...horas.map((hora,i)=>bloque('Hora '+hora,campo('Tipo','tipo_'+i,{tipo:'select',opciones:ops}),campo('Tiempo / indicación','tiempo_'+i))),bloque('Responsables',campo('Emitió','responsable'),campo('Recibió','recibio',{value:leerRecibio(ciw.email)})),h('p',{class:'muted'},'R1: 2 rotaciones completas; R2: 4 rotaciones completas. Bomba velocidad 2,5 para remontajes, según la planilla original.'),campo('Observaciones','observaciones',{tipo:'textarea'}),h('button',{class:'ci-btn primario grande'},'Guardar plan de movimientos'));
     return h('article',{class:'v7-card'},puedeCargar()&&vasija?f:null,...registros.map(r=>fichaRegistro(r,'Plan de movimientos · '+lectura(r).fecha_plan)),ir('finfa','Ir a evaluación fin FA →'));
   }
   function vistaMovs() {
     const fila = m => h('tr', {}, h('td', {}, fechaHora(m.fecha)), h('td', {}, m.tipo), h('td', {}, m.origen), h('td', {}, m.destino), h('td', {}, `${m.cantidad_real ?? m.cantidad ?? ''} ${m.unidad}`), h('td', {}, m.estado === 'ejecutado' ? `Ejecutado ${fechaHora(m.ejecutado_en)} · ${m.ejecutado_por}` : m.estado), h('td', {}, L.ots.find(o => o.id === m.ot_id)?.numero || ''));
-    return [planMovimientos(),P.tecnico ? formOT('movimiento', 'Solicitar movimiento') : h('p', {class: 'muted'}, 'Los movimientos los solicita el técnico; el operario los ejecuta desde la OT.'),
+    return [P.tecnico ? formOT('movimiento', 'Solicitar movimiento') : h('p', {class: 'muted'}, 'Los movimientos los solicita el técnico; el operario los ejecuta desde la OT.'), h('details', {class: 'v9-complementarios'}, h('summary', {}, 'Plan de remontajes (RCI 08)'), planMovimientos()),
       h('h3', {}, 'Movimientos del lote'), h('a',{class:'ci-btn',href:'/vendimia/trazabilidad'},'Ver movimientos generales'), h('p', {class: 'muted'}, 'La ubicación del lote cambia solo cuando el movimiento se confirma como ejecutado.'),
       h('div', {class: 'v6-tabla-w'}, h('table', {class: 'v6-tabla'}, h('tr', {}, ...['Fecha', 'Tipo', 'Origen', 'Destino', 'Cantidad', 'Estado', 'OT'].map(c => h('th', {}, c))), ...L.movs.map(fila)))];
   }
@@ -390,18 +430,24 @@ export function crearPanel({api, ciw, abrirDocumentos, ocultarDocumentos, avisar
     return [cabPaso('11','Desvine / descube','Elegí el documento oficial de la orden.'),...deV(L.ots).filter(o=>['descube','desvinado'].includes(o.tipo)&&!['borrador','programada','cancelada'].includes(o.estado)).map(o=>h('article',{class:'v7-card'},h('h3',{},'Documento oficial · OT '+o.numero),h('p',{class:'muted'},'Elegí el formato correspondiente. No crea ni ejecuta otra orden.'),h('div',{class:'v7-acc'},h('button',{class:'ci-btn',type:'button',onclick:()=>abrirOficial('flujo-desvin-v1',{...L,ot:o},'descube')},'Desvine / descube'),h('button',{class:'ci-btn',type:'button',onclick:()=>abrirOficial('flujo-desvin-roll-v1',{...L,ot:o},'descube')},'Desvine ROLL')))), confirmado && P.tecnico ? formOT('descube', 'OT de descube o desvinado') : null, confirmado ? h('p', {}, 'FML y crianza: seguí el lote en el módulo ', h('a', {href: '/lotes/'}, 'Lotes'), ' (Tablero FML).') : null];
   }
 
-  return {abrir, cerrar() { L = null; raiz.hidden = true; raiz.replaceChildren(); }, abrirOT, irA(tab) { pestana = tab; render(); }};
+  return {abrir, cerrar() { L = null; raiz.hidden = true; raiz.replaceChildren(); }, abrirOT, pendientes, irA(tab) { pestana = tab; render(); }};
 }
 
 /** Vista "Mis órdenes": OT pendientes para operarios (tablet). */
-export async function misOrdenes({api, panel, avisar}) {
-  const cont = $('mis-ordenes'), d = await api('/mis-ordenes');
+function pintarPendientes(cont, d, abrir) {
   const grupos = [['Para hacer ahora', o => ['emitida', 'en_ejecucion', 'parcial'].includes(o.estado)], ['Programadas', o => o.estado === 'programada'], ['Bloqueadas (falta aprobación)', o => o.estado === 'borrador']];
-  cont.replaceChildren(...[h('h2', {class: 'v6-h2'}, 'Órdenes pendientes'), h('p', {class: 'muted'}, d.permisos.operario ? 'Tocá una orden para ver instrucciones, indicar inicio, registrar incidencias o confirmar la ejecución.' : 'Podés consultar las órdenes. Para ejecutarlas necesitás permiso de operario.'),
-    ...grupos.map(([t, f]) => { const xs = d.ordenes.filter(f); return xs.length ? h('section', {}, h('h3', {}, `${t} (${xs.length})`), h('div', {class: 'v7-grid'}, ...xs.map(o => h('button', {class: 'v3-card v7-ot', type: 'button', 'data-estado': o.estado, onclick: () => panel.abrirOT(o.id).catch(e => avisar(e.message, true))},
+  const n = contarPendientes(d.ordenes);
+  cont.replaceChildren(...[h('h2', {class: 'v6-h2'}, 'Órdenes pendientes' + (n ? ' (' + n + ')' : '')), h('p', {class: 'muted'}, d.permisos.operario ? 'Tocá una orden y confirmá la ejecución: son dos toques.' : 'Podés consultar las órdenes. Para ejecutarlas necesitás permiso de operario.'),
+    ...grupos.map(([t, f]) => { const xs = d.ordenes.filter(f); return xs.length ? h('section', {}, h('h3', {}, `${t} (${xs.length})`), h('div', {class: 'v7-grid'}, ...xs.map(o => h('button', {class: 'v3-card v7-ot', type: 'button', 'data-estado': o.estado, onclick: () => abrir(o.id)},
       h('strong', {}, `OT ${o.numero} · ${TIPO_OT[o.tipo]}`), h('small', {}, `Lote ${o.lote} · ${o.variedad} · vasija ${o.vasija}${o.demo ? ' · DEMOSTRACIÓN' : ''}`), h('small', {}, ESTADO_OT[o.estado] + (o.programada_para ? ` · ${fechaHora(o.programada_para)} (${restante(o.programada_para)})` : '')))))) : null; }),
     d.ordenes.length ? null : h('p', {class: 'v6-vacio'}, 'No hay órdenes pendientes.')].filter(Boolean));
 }
+/** Vista "Órdenes pendientes" del inicio. */
+export async function misOrdenes({api, panel, avisar}) {
+  pintarPendientes($('mis-ordenes'), await api('/mis-ordenes'), id => panel.abrirOT(id).catch(e => avisar(e.message, true)));
+}
+/** Cuántas órdenes esperan ejecución (contador de los botones). */
+export async function contadorPendientes(api) { return contarPendientes((await api('/mis-ordenes')).ordenes); }
 
 /** Panel de administración: permisos de técnico/operario e impresoras. */
 export async function administrar({api, avisar}) {

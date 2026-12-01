@@ -21,7 +21,7 @@ const _k = v => _txt(v).toLowerCase();
 export const ORIGENES = {
   hoja:       'Hoja de agregados',
   ot:         'OT (confirmación / corrección)',
-  orden_corr: 'Orden de corrección',
+  orden_corr: 'Corregir SO₂/TH2 (OT)',
   manual:     'Registro manual',
 };
 

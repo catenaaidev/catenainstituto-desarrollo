@@ -32,6 +32,7 @@ import { esSinMovimientos, lotesDeMuestras, armarOTMuestras, filasIniciales, vas
 import { admiteExtras, esChicas, asignarLotesExtra, validarExtras, validarExtrasEntreLotes, armarHijosExtra, extrasDeOT } from './ot-destinos.js';
 import { fijar, refrescarOpcionesFiltros } from './vista-lotes.js';
 import { anioDeLote } from './lote-nuevo.js';
+import { etiquetaLote, loteUnico, buscarLotes, destinoTanqueValido } from './ux-clics.js';
 
 /* Estado del modal abierto: una entrada por lote agregado. */
 let _lotes = [];      // [{lote, id_texto, organico, modo_origen, cantidad_barricas, barriles:[...], tildados:Set<num>, tanques:[{num, litros, tildado}], otras:[{nombre, litros}], vasijas_manual, litros, litrosManual, barricas, barricasManual, extras:[{num, litros, lote}]}]
@@ -325,6 +326,28 @@ function _textoSuma(l, i){
   return det.includes('+') ? '= ' + esc(det) + ' L' : '';
 }
 
+/* Sugerencias de lote: el valor es el numero; la etiqueta muestra variedad,
+ * ID y la vasija donde esta hoy (se puede buscar por cualquiera). */
+export function datalistLotes(){
+  const vistos = new Set();
+  return '<datalist id="oteLotesLista">' + (DATOS().lotes || []).filter(l => {
+    const v = String(l.lote ?? '').trim();
+    if (!v || vistos.has(v)) return false;
+    vistos.add(v); return true;
+  }).map(l => `<option value="${escA(String(l.lote).trim())}" label="${escA(etiquetaLote(l))}"></option>`).join('') + '</datalist>';
+}
+
+/* Tanque destino de la cabecera: se elige del padron, no se tipea libre. */
+function _datalistPadronCab(){
+  const vs = (DATOS().vasijas || []).filter(v => v && v.activa !== false);
+  return '<datalist id="otePadronCab">' + vs.map(v =>
+    `<option value="${escA(v.num)}" label="${escA(nombreTanque(v.num) + ' · ' + (v.tipo || '') + (v.cap_real ? ' · ' + v.cap_real + ' L' : ''))}"></option>`).join('') + '</datalist>';
+}
+
+/* En el campo de la cabecera el destino es un tanque del padron solo cuando la
+ * plantilla no sale de tanque ni es una salida a otra bodega. */
+const _destinoCabEsTanque = () => !_desdeTanque() && !esSalida(_plantilla) && !sinMovimientos(_plantilla) && !_destinoPorLote() && tipoDestino(_plantilla) === 'tanque';
+
 function _datalistPadron(){
   const vs = (DATOS().vasijas || []).filter(v => v && v.activa !== false);
   if (!vs.length) return '';
@@ -375,8 +398,17 @@ export function precargarLotesOT(lotes, fecha){
 
 async function _agregarLoteAhora(){
   const inp = $('oteLote');
-  const lote = inp.value.trim();
-  if (!lote) return;
+  const texto = inp.value.trim();
+  if (!texto) return;
+  /* Solo lotes que existen: por numero exacto o por lo unico que coincide
+   * (variedad, ID o vasija). Texto que no es un lote no entra a la OT. */
+  const existente = loteUnico(DATOS().lotes, texto);
+  if (!existente){
+    const n = buscarLotes(DATOS().lotes, texto, 50).length;
+    avisar(n ? n + ' lotes coinciden con «' + texto + '»: elegí uno de la lista.' : 'El lote «' + texto + '» no existe. Elegí uno de la lista.', { tipo: 'mal' });
+    return;
+  }
+  const lote = String(existente.lote).trim();
   if (_lotes.some(l => l.lote === lote) || _pendientes.has(lote)){ inp.value = ''; return; }
   // Limpiar el input y marcar el lote como pendiente ANTES del await: un
   // segundo Enter mientras el fetch sigue en vuelo (red lenta) no debe volver
@@ -384,7 +416,7 @@ async function _agregarLoteAhora(){
   inp.value = '';
   _pendientes.add(lote);
   const sesion = _sesion;
-  const ficha = (DATOS().lotes || []).find(l => String(l.lote) === lote);
+  const ficha = existente;
   const barriles = await _traerBarriles(lote);
   _pendientes.delete(lote);
   // El modal se cerro y se reabrio (otra OT) mientras esperabamos el fetch:
@@ -587,7 +619,7 @@ function _abrirFormulario(onListo, borrador, editar, plantillaInicial){
   const opts = PLANTILLAS_OT.map(p => `<option value="${escA(p.id)}">${esc(p.nombre)}</option>`).join('');
 
   mostrarOverlay(`
-<h3 style="margin:0 0 14px">${editar ? '✎ Editar la OT ' + esc(editar.ot) : '➕ Emitir orden de trabajo de trasiego'}</h3>
+<h3 style="margin:0 0 14px">${editar ? '✎ Editar la OT ' + esc(editar.ot) : '➕ Nueva OT de trasiego'}</h3>
 <div style="display:grid;grid-template-columns:auto 1fr;gap:10px 12px;align-items:center">
   <label>Plantilla</label><select class="txt" id="otePlantilla"${editar ? ' disabled' : ''}>${opts}</select>
   <label title="Un borrador no ocupa número: el definitivo se asigna al emitir">N° de OT <small style="color:var(--muted)">(provisorio)</small></label><div><input class="txt" id="oteNumero" value="${escA(numero)}"> ${chipCarpeta('principal')}</div>
@@ -595,7 +627,7 @@ function _abrirFormulario(onListo, borrador, editar, plantillaInicial){
   <label id="oteDestinoLbl">Tanque destino</label><input class="txt" id="oteDestino" placeholder="vacío = 'Tanque pulmón: ____'">${_dlDestinosExternos()}
   <label id="oteMuestraLbl" for="oteMuestra" style="display:none">Muestra</label><input class="txt" id="oteMuestra" value="${escA(MUESTRA_POR_DEFECTO)}" style="display:none" title="Va en todas las filas; después se corrige fila por fila sobre la hoja">
   <label>Emitió</label><input class="txt" id="oteEmitio" value="${escA(usuarioActual())}">
-  <label>Agregar lote</label><input class="txt" id="oteLote" placeholder="Número de lote y Enter">
+  <label for="oteLote">Agregar lote</label><div><input class="txt" id="oteLote" list="oteLotesLista" autocomplete="off" placeholder="Lote, variedad o vasija: elegí de la lista" style="width:100%">${datalistLotes()}${_datalistPadronCab()}</div>
 </div>
 <div id="otePorLote" style="margin-top:12px;max-height:50vh;overflow:auto"></div>
 <div style="margin-top:18px;display:flex;gap:8px;justify-content:flex-end">
@@ -694,10 +726,10 @@ function _rotularDestino(){
     inp.setAttribute('list', 'oteDestinosExt');
     return;
   }
-  inp.removeAttribute('list');
   const t = _desdeTanque();
+  if (_destinoCabEsTanque()) inp.setAttribute('list', 'otePadronCab'); else inp.removeAttribute('list');
   $('oteDestinoLbl').textContent = t ? 'Destino' : 'Tanque destino';
-  inp.placeholder = t ? 'p. ej. Barricas Pinot (no 2026-2025)' : "vacío = 'Tanque pulmón: ____'";
+  inp.placeholder = t ? 'p. ej. Barricas Pinot (no 2026-2025)' : "Elegí un tanque (vacío = 'Tanque pulmón: ____')";
 }
 
 /* El formulario en modo edicion: cabecera de la OT, sus lotes (con el Mapa
@@ -736,7 +768,7 @@ function _cablearEdicion(onListo, ot){
   });
   $('oteEmitir').addEventListener('click', async () => {
     await asegurarLotes();
-    const error = validarCabecera($('oteNumero').value) || validarLotesOrigen();
+    const error = validarCabecera($('oteNumero').value) || validarLotesOrigen() || _validarDestinoCab();
     if (error){ avisar(error, { tipo: 'mal' }); return; }
     const o = (DATOS().ordenes_trabajo || []).find(x => x.id === id);
     if (!o || esEjecutado(o)){
@@ -929,7 +961,7 @@ async function _emitir(onListo, tocado = () => false){
   $('oteNumero').value = numero;
   const mu = sinMovimientos(_plantilla);
   // Muestras: puede salir sin lotes (la tabla se carga a mano sobre la hoja).
-  const error = validarCabecera(numero) || (mu ? '' : validarLotesOrigen());
+  const error = validarCabecera(numero) || (mu ? '' : validarLotesOrigen()) || _validarDestinoCab();
   if (error){ avisar(error, { tipo: 'mal' }); return; }
   // Un borrador no ocupa numero: el definitivo es el siguiente correlativo de hoy.
   const def = await resolverNumeroAlGuardar('principal', numero, tocado());
@@ -959,6 +991,13 @@ function _armarOTMuestras(numero, fecha){
 
 /* Las validaciones que comparten el formulario y el asistente del Corte.
  * Devuelven el texto del error, o '' si está todo bien. */
+/* El tanque destino de la cabecera tiene que estar en el padron (o quedar vacio). */
+function _validarDestinoCab(){
+  if (!_destinoCabEsTanque()) return '';
+  const d = $('oteDestino') ? $('oteDestino').value : '';
+  return destinoTanqueValido(DATOS().vasijas, d) ? '' : 'El tanque destino «' + d.trim() + '» no está en el padrón. Elegí uno de la lista.';
+}
+
 export function validarCabecera(numero){
   if (!String(numero || '').trim()) return 'Falta el número de OT.';
   return '';

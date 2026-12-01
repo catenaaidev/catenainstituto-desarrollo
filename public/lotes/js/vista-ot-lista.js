@@ -121,7 +121,7 @@ export function renderOrdenesTrabajo(cont, callbacks, opciones = {}){
   }).join('');
   const vacio = vivas.length
     ? 'Ninguna OT con este filtro.'
-    : 'Todavía no hay órdenes de trabajo. Emití la primera con ➕ Emitir OT.';
+    : 'Todavía no hay órdenes de trabajo. Armá la primera con ➕ Nueva OT.';
 
   cont.innerHTML = `
 <div class="otl">
@@ -129,7 +129,7 @@ export function renderOrdenesTrabajo(cont, callbacks, opciones = {}){
     <div class="toolbar otl-barra">
       <input class="txt" id="otlBusca" placeholder="🔎 N° o lote…" value="${escA(_busca)}">
       <label class="otl-chk"><input type="checkbox" id="otlPend"${_soloPendientes ? ' checked' : ''}> Solo pendientes</label>
-      <button class="btn primary" id="otlEmitir">➕ Emitir OT</button>
+      <button class="btn primary" id="otlEmitir">➕ Nueva OT</button>
     </div>
     <div id="otlCartel"></div>
     <div class="otl-lista" id="otlLista">${filas || `<div class="otl-vacio">${esc(vacio)}</div>`}</div>
@@ -208,8 +208,8 @@ function _pintarCab(ot){
       (edit && tieneTextosPropios(ot) ? '<button class="btn" id="otlPlantilla" title="Descartar todo lo escrito sobre la hoja de esta OT">↺ Volver al original</button>' : '') +
       (acc.editar ? '<button class="btn" id="otlEditar" title="' + (mu ? 'Escribí sobre la hoja: la tabla de muestras y los pasos se guardan solos' : 'Corregir el N°, lotes, vasijas, destino o lote del corte de esta OT pendiente') + '">✎ Editar</button>' : '') +
       (edit ? '<button class="btn" id="otlConfirmar">✓ Confirmar</button>' : '') +
-      (borrable ? '<button class="btn danger" id="otlBorrar" title="Eliminar esta orden pendiente">🗑 Eliminar</button>' : '') +
       '<button class="btn primary" id="otlImprimir">🖨 Imprimir</button>' +
+      (borrable ? '<span class="oh-sep" aria-hidden="true"></span><button class="btn danger" id="otlBorrar" title="Borra esta orden pendiente (no cambió litros ni envases)">🗑 Borrar OT</button>' : '') +
     '</span>';
   $('otlImprimir').addEventListener('click', () => _imprimir(id));
   // Escondite (solo admin): Alt+clic sobre el título de una OT ejecutada.
@@ -243,8 +243,8 @@ function _pintarCab(ot){
       : 'Está pendiente: se borra la OT con ' + (n === 1 ? 'su movimiento' : 'sus ' + n + ' movimientos') +
         '. No cambió litros ni envases.' +
         (creados.length ? '\n\n' + (creados.length > 1 ? 'Los lotes ' + creados.join(', ') + ' que creó esta OT NO se borran.' : 'El lote ' + creados[0] + ' que creó esta OT NO se borra.') : '');
-    if (!await confirmar({ titulo: 'Eliminar la ' + ot.ot, texto,
-      si: 'Eliminar', no: 'Cancelar', peligro: true })) return;
+    if (!await confirmar({ titulo: 'Borrar la ' + ot.ot, texto,
+      si: 'Borrar OT', no: 'No borrar', peligro: true })) return;
     const o = _otViva(id);
     if (!o || esEjecutado(o) || (!esSinMovimientos(o) && planDeshacer(DATOS(), o).aplicada)) {
       avisar('La OT ya no se puede eliminar: verificá su estado actual.', { tipo: 'mal' });

@@ -24,6 +24,7 @@ import { extrasDeOT, nombreExtra, esChicas, destinoDeLote, asignarLotesExtra, ar
 import { sobranteSegunMapa, otConAgregados, incorporarAgregados, lugaresAplicados, agregadosAplicables,
          validarAgregados } from './ot-sobrante.js';
 import { anioDeLote } from './lote-nuevo.js';
+import { operarioInicial, litrosInicialesTanque } from './ux-clics.js';
 import { fijar } from './vista-lotes.js';
 import { buscarVasija } from './vasijas-padron.js';
 import { litrosPorCm } from './cubicacion.js';
@@ -57,7 +58,7 @@ export function abrirConfirmarOT(ot, onListo){
   if (esSinMovimientos(ot)) return _confirmarSinMovimientos(ot, onListo);
   const st = { ot, onListo, tipo: tipoDestino(ot.plantilla), corte: !!(ot.lote_corte && ot.lote_corte.lote),
                entradas: null, mapa: null, propuesta: null, paso: 1, noTocar: new Set(),
-               operario: '', pasos: false, comentario: '', aplicada: false, faltan: [],
+               operario: operarioInicial(usuarioActual()), pasos: false, comentario: '', aplicada: false, faltan: [],
                agregados: [], ignorados: new Set(), sobrantes: [],
                consulta: { token: crypto.randomUUID(), id: String(ot.id || '') } };
   // Corte + achique: el vino termina en las vasijas definitivas, no en el pulmon.
@@ -67,7 +68,7 @@ export function abrirConfirmarOT(ot, onListo){
       // Traslado: arranca con lo previsto; se corrige con el caudalimetro.
       ? { litros_salida: l.litros_reales ?? l.litros_previstos ?? '' }
       : st.tipo === 'tanque'
-      ? { vasija: l.destino_real || destinoDeLote(ot, l) || '', cm: '', litros_manual: l.litros_reales ?? '' }
+      ? (v => ({ vasija: v, cm: '', litros_manual: litrosInicialesTanque(DATOS().vasijas, v, l.litros_reales, l.litros_previstos) }))(l.destino_real || destinoDeLote(ot, l) || '')
       : { barricas_llenas: l.barricas_previstas ?? barricasEstimadas(l.litros_previstos) ?? '', mermas: [] }),
     corte: st.corte && !st.achique ? { vasija: ot.destino || '', cm: '', litros_manual: '' } : null,
     // Emitida por tipo: lo que no se supo al emitir (numero, cantidades) arranca vacio.
@@ -308,14 +309,14 @@ ${_dlVasijas()}${corte}
 <div class="otc-scroll"><table class="otc-tabla"><thead><tr><th>Lote</th><th>Previstos</th><th>Destino</th></tr></thead>
 <tbody>${filas}</tbody></table></div>
 <div style="display:grid;grid-template-columns:auto 1fr;gap:10px 12px;align-items:center;margin-top:12px">
-  <label>Operario</label><input class="txt" id="otcOperario" value="${escA(st.operario)}" placeholder="Quién lo hizo…">
+  <label>Operario</label><input class="txt" id="otcOperario" value="${escA(st.operario)}" placeholder="Quién lo hizo…" title="Viene con tu usuario; cambialo si lo hizo otra persona">
   <label>Pasos</label><label><input type="checkbox" id="otcPasos"${st.pasos ? ' checked' : ''}> Todos los pasos de la hoja están cumplidos</label>
   <label>Comentario</label><input class="txt" id="otcComentario" value="${escA(st.comentario)}">
 </div>
 <div class="msg err" id="otcErr" style="display:none;margin-top:10px"></div>
 <div style="margin-top:18px;display:flex;gap:8px;justify-content:flex-end">
   <button class="btn" id="otcCancelar">Cancelar</button>
-  <button class="btn primary" id="otcSig">Siguiente →</button>
+  <button class="btn primary" id="otcSig">Revisar y aplicar →</button>
 </div></div>`);
 
   // Los listeners van en #otcRaiz y no en #overlayBox: el box sobrevive entre
@@ -380,6 +381,12 @@ ${_dlVasijas()}${corte}
   });
   $('otcCancelar').addEventListener('click', () => cerrarOverlay());
   $('otcSig').addEventListener('click', () => _irAPaso2(st));
+  // Enter en un casillero pasa al resumen (no en los botones ni al elegir de una lista).
+  box.addEventListener('keydown', ev => {
+    if (ev.key === 'Enter' && !ev.isComposing && ev.target.tagName === 'INPUT' && ev.target.type !== 'checkbox' && !$('otcSig').disabled){
+      ev.preventDefault(); $('otcSig').click();
+    }
+  });
   ot.lotes.forEach((_, i) => _pintarCalc(st, String(i)));
   if (st.corte && !st.achique) _pintarCalc(st, 'c');
   if (st.achique) st.ot.achique.destinos.forEach((d, k) => { if (d.tipo === 'tanque') _pintarCalc(st, 'd' + k); });
@@ -944,6 +951,7 @@ ${avisoCorte}
   });
   $('otcVolver').addEventListener('click', () => _paso1(st));
   $('otcAplicar').addEventListener('click', () => _aplicar(st));
+  $('otcAplicar').focus();   // Enter aplica: el resumen ya se revisó en pantalla
 }
 
 /* M3/Critico: si guardar() falla (sin llegar a un 409, que ya muestra su
@@ -1063,6 +1071,7 @@ async function _aplicar(st){
   if (st.cambiosInv && st.cambiosInv.length) st.invResultado = await _enviarInventario(st);
   if (st.faltan.length || st.invResultado) return _cierreOT(st);
   cerrarOverlay();
+  avisar('✓ ' + st.ot.ot + ' confirmada y guardada.', { tipo: 'ok' });
 }
 
 /* Pantalla final: lo que quedo y, si el Inventario no se actualizo, el reintento. */

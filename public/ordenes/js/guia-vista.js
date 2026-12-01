@@ -15,7 +15,7 @@
 'use strict';
 import { crearSync } from './guia-sync.js';
 import { hojaGuia, extrasGuia } from './guia-hoja.js';
-import { fotoImpresa } from './guia.js';
+import { fotoImpresa, opDeshacerQuitar, avisoQuitar } from './guia.js';
 import { cablearArrastre } from './guia-arrastre.js';
 import { documentoGuia } from './otras-hoja.js';
 import { abrirDialogoImpresion } from './imprimir-programar.js';
@@ -143,7 +143,16 @@ export function montarGuia(cuerpo, { volver }){
     if (acc === 'mover-arriba') return sync.ejecutar({ op: 'mover', id, delta: -1 });
     if (acc === 'mover-abajo') return sync.ejecutar({ op: 'mover', id, delta: 1 });
     if (acc === 'hecha') return sync.ejecutar({ op: 'hecha', id, ahora: new Date().toISOString(), por: quien });
-    if (['tipo', 'quitar', 'mostrar', 'deshacer'].includes(acc)) return sync.ejecutar({ op: acc, id });
+    if (acc === 'quitar'){
+      // Sin confirmar (un clic menos) pero sin riesgo: el aviso trae "Deshacer" y repone en el mismo lugar.
+      const g = sync.estado().guia;
+      const deshacer = opDeshacerQuitar(g, id);
+      const r = g && g.renglones.find(x => x.id === id);
+      sync.ejecutar({ op: 'quitar', id });
+      if (deshacer) window.CI?.avisar?.(avisoQuitar(r), { deshacer: () => sync.ejecutar(deshacer) });
+      return;
+    }
+    if (['tipo', 'mostrar', 'deshacer'].includes(acc)) return sync.ejecutar({ op: acc, id });
   });
 
   // Reordenar arrastrando el agarre (mouse y dedo) o con ↑/↓ sobre él; los botones ▲▼ siguen.

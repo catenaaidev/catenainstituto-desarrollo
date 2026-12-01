@@ -17,6 +17,7 @@ const API='/barriles/api';</script>
      porque el arranque de la pagina corre durante el parseo: un type="module"
      llegaria tarde. Se testea en test/barriles-orden-editable.test.mjs. -->
 <script src="js/orden-editable.js"></script>
+<script src="js/escaner-reglas.js"></script>
 <!-- El inventario simple: la puerta de escritura de las filas, los carteles,
      el plan de las órdenes y la migración. Va acá, como script clásico, porque
      el arranque de la página corre durante el parseo: un type="module" llegaría
@@ -247,6 +248,38 @@ const API='/barriles/api';</script>
   .link-rev { background: none; border: 0; padding: 0; color: var(--muted); font-size: .78rem; text-decoration: underline; cursor: pointer; }
   .tanda-alta { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
                 font-size: .82rem; padding: 4px 0; border-top: 1px solid var(--line); }
+  /* ---- Etapa clics (2026-11): modo bien distinto, atajos de la portada, aviso de OT ----
+     Solo reglas nuevas: las congeladas de arriba no se tocan. */
+  .esc-tipo.mod-llenado { border-color: var(--info); color: var(--info); }
+  .esc-tipo.mod-vaciado { border-color: var(--warn); color: var(--warn); }
+  .esc-tipo.mod-llenado.activo { background: var(--info); border-color: var(--info); color: #fff; }
+  .esc-tipo.mod-vaciado.activo { background: var(--warn); border-color: var(--warn); color: #fff; }
+  #escZona.mod-llenado { border-left: 12px solid var(--info); }
+  #escZona.mod-vaciado { border-left: 12px solid var(--warn); }
+  #escZona.mod-llenado .esc-titulo-modo { color: var(--info); }
+  #escZona.mod-vaciado .esc-titulo-modo { color: var(--warn); }
+  .esc-titulo-modo { font-size: 2rem; letter-spacing: .04em; text-transform: uppercase; }
+  .esc-ot-aviso { margin: 10px 0 0; padding: 8px 12px; border-left: 4px solid var(--warn); background: var(--warn-tinte); color: var(--txt); font-weight: 600; }
+  .esc-ot-aviso[hidden] { display: none; }
+  .ini-atajos { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
+  .ini-atajo { min-height: 64px; padding: 12px 14px; font: inherit; font-size: 1.2rem; font-weight: 700; cursor: pointer; border-radius: 2px; border: 2px solid var(--txt); background: var(--panel); color: var(--txt); }
+  .ini-atajo:hover { background: var(--accent-tinte); }
+  .ini-atajo.atajo-llenado { border-color: var(--info); color: var(--info); }
+  .ini-atajo.atajo-vaciado { border-color: var(--warn); color: var(--warn); }
+  .ini-atajo.atajo-cinta { border-color: var(--nook); color: var(--nook); }
+  .ini-atajo:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  @media (max-width: 700px) { .ini-atajos { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  body.solo-lectura .solo-escritura { display: none !important; }
+  .cinta-fila { display: inline-flex; align-items: center; gap: 6px; margin: 2px 10px 2px 0; }
+  .cinta-quitar { padding: 2px 10px; font-size: .8rem; }
+  .rot-eleccion { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+  .rot-eleccion button { min-height: 52px; padding: 10px 18px; font: inherit; font-weight: 700; cursor: pointer; border-radius: 2px; border: 3px solid; background: #fff; }
+  .rot-eleccion .elige-verde { border-color: var(--ok); color: var(--ok); }
+  .rot-eleccion .elige-blanca { border-color: var(--muted); color: var(--txt); }
+  .rot-eleccion .elige-verde.elegida { background: var(--ok); color: #fff; }
+  .rot-eleccion .elige-blanca.elegida { background: var(--muted); color: #fff; }
+  .con-camara { margin-left: 8px; }
+  #rotImprimir[aria-disabled="true"] { opacity: .55; }
   /* ---- escaneo ---- */
   @keyframes sacudir { 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }
   .fb-libre { padding: 14px; border-radius: 8px; margin-top: 12px; font-size: .95rem; }
@@ -898,6 +931,13 @@ document.body.classList.add((window.CIW && window.CIW.rol) === 'admin' ? 'rol-pr
       <h2 id="iniSaludo">Buen día</h2>
       <p id="iniFecha"></p>
     </div>
+    <!-- Atajos de un toque: caen YA en la tarea (modo elegido, cursor en el casillero). -->
+    <div class="ini-atajos" aria-label="Tareas de un toque">
+      <button type="button" class="ini-atajo atajo-llenado" data-atajo="llenado"><span aria-hidden="true">⬆️</span> Llenado</button>
+      <button type="button" class="ini-atajo atajo-vaciado" data-atajo="vaciado"><span aria-hidden="true">⬇️</span> Vaciado</button>
+      <button type="button" class="ini-atajo" data-op="buscar"><span aria-hidden="true">🔍</span> Dónde está</button>
+      <button type="button" class="ini-atajo atajo-cinta solo-escritura" data-atajo="cinta"><span aria-hidden="true">🔴</span> Cinta roja</button>
+    </div>
     <div class="ini-grandes">
       <button class="ini-boton" data-op="cargar"><span class="ini-ico">📦</span><b>Cargar box</b><span>Ubicar barriles en el mapa</span></button>
       <button class="ini-boton" data-op="escaner"><span class="ini-ico">🛢️</span><b>Llenado / vaciado</b><span>Escanear una orden</span></button>
@@ -935,6 +975,7 @@ document.body.classList.add((window.CIW && window.CIW.rol) === 'admin' ? 'rol-pr
         <input type="search" id="conBuscar" autocomplete="off"
                placeholder="Barril, lote o marca — ej. 2180036 · 26277 · Taransaud">
       </label>
+      <button type="button" class="btn con-camara" id="conBtnLeer">📷 Escanear barrica</button>
     </div>
     <div class="con-filtros">
       <div class="con-grupo" id="conEstados"></div>
@@ -1140,14 +1181,16 @@ document.body.classList.add((window.CIW && window.CIW.rol) === 'admin' ? 'rol-pr
       <h2>🛢️ Escáner — Registro de llenado y vaciado</h2>
       <p class="nota" style="margin-bottom:8px;">Elegí el tipo de operación, escaneá los barriles con la pistola o la cámara, y guardá. La fecha se registra sola.</p>
       <div class="esc-tipos">
-        <button type="button" class="esc-tipo" data-tipo="vaciado">⬇️ Vaciado</button>
-        <button type="button" class="esc-tipo" data-tipo="llenado">⬆️ Llenado</button>
+        <button type="button" class="esc-tipo mod-vaciado" data-tipo="vaciado">⬇️ Vaciado</button>
+        <button type="button" class="esc-tipo mod-llenado" data-tipo="llenado">⬆️ Llenado</button>
       </div>
       <div class="fila-flex" style="margin-top:14px;">
         <label>Fecha: <input type="date" id="escFecha"></label>
-        <label>N° de OT: <input type="text" id="escOT" placeholder="ej: OT-617" style="width:140px;" autocomplete="off"></label>
-        <label>Lote: <input type="text" id="escLote" placeholder="se completa solo" style="width:130px;" autocomplete="off"></label>
+        <label>N° de OT: <input type="text" id="escOT" placeholder="ej: OT-617" style="width:140px;" autocomplete="off" list="escOTLista" enterkeyhint="next"></label>
+        <datalist id="escOTLista"></datalist>
+        <label>Lote: <input type="text" id="escLote" placeholder="se completa solo" style="width:130px;" autocomplete="off" enterkeyhint="next"></label>
       </div>
+      <p class="esc-ot-aviso" id="escOTAviso" role="status" aria-live="polite" hidden></p>
     </div>
 
     <details class="tarjeta" id="cintaCaja">
@@ -1165,7 +1208,7 @@ document.body.classList.add((window.CIW && window.CIW.rol) === 'admin' ? 'rol-pr
 
     <div class="tarjeta" id="escZona" style="display:none;">
       <div class="fila-flex" style="justify-content:space-between; margin-bottom:6px;">
-        <h2 id="escTituloOp" style="margin:0;">—</h2>
+        <h2 id="escTituloOp" class="esc-titulo-modo" style="margin:0;">—</h2>
         <span class="esc-contador" id="escContador">🛢️ 0 barriles</span>
       </div>
       <input type="text" id="escInput" placeholder="Escaneá el código de barras…" autocomplete="off">
@@ -2936,6 +2979,14 @@ $('regBuscar').addEventListener('input', () => { fsGuardar('registro:busca', $('
 // pueden cambiar a mano. La hoja la arma js/rotulos.js.
 // rotInfo: { lote, estado: 'buscando'|'ok'|'no'|'error', titulo, organico }
 let rotInfo = null, rotPedido = 0, rotTituloManual = false, rotEspera = null;
+let rotEleccion = null;   // { lote, color } cuando la persona eligió a mano el color de la etiqueta
+function rotElegir(color) { rotEleccion = { lote: $('rotLote').value.trim(), color }; rotDibujar(); }
+function rotBotonesColor(lote) {
+  const el = rotEleccion && rotEleccion.lote === lote ? rotEleccion.color : '';
+  return '<div class="rot-eleccion">' +
+    `<button type="button" class="elige-verde${el === 'verde' ? ' elegida' : ''}" onclick="rotElegir('verde')">🟩 Verde (orgánico)</button>` +
+    `<button type="button" class="elige-blanca${el === 'blanca' ? ' elegida' : ''}" onclick="rotElegir('blanca')">⬜ Blanca (convencional)</button></div>`;
+}
 
 function rotQr(lote) {
   if (typeof qrcode !== 'function') return '';
@@ -2955,9 +3006,10 @@ function rotDibujar() {
   else if (!i || i.estado === 'buscando') color = '<div class="rot-color rot-buscando"><span>Buscando el lote en Lotes…</span></div>';
   else if (i.estado === 'ok' && i.organico) color = '<div class="rot-color rot-verde"><b>🟩 Etiqueta VERDE</b><span>Lote orgánico</span></div>';
   else if (i.estado === 'ok') color = '<div class="rot-color rot-blanca"><b>⬜ Etiqueta BLANCA</b><span>Lote convencional</span></div>';
-  else if (i.estado === 'no') color = '<div class="rot-color rot-nose"><b>¿Verde o blanca?</b><span>Este lote no está en Lotes. Preguntá si es orgánico antes de imprimir.</span></div>';
-  else color = '<div class="rot-color rot-nose"><b>¿Verde o blanca?</b><span>No se pudo consultar Lotes. Revisá la conexión o preguntá si es orgánico.</span></div>';
+  else if (i.estado === 'no') color = '<div class="rot-color rot-nose"><b>¿Verde o blanca?</b><span>Este lote no está en Lotes. Preguntá si es orgánico y elegí el color para poder imprimir.</span>' + rotBotonesColor(lote) + '</div>';
+  else color = '<div class="rot-color rot-nose"><b>¿Verde o blanca?</b><span>No se pudo consultar Lotes. Revisá la conexión o preguntá si es orgánico, y elegí el color para poder imprimir.</span>' + rotBotonesColor(lote) + '</div>';
   $('rotColor').innerHTML = color;
+  $('rotImprimir').setAttribute('aria-disabled', rotPlanImpresion(lote, rotInfo, rotEleccion).puede ? 'false' : 'true');
 }
 
 async function rotBuscar() {
@@ -2995,6 +3047,13 @@ $('rotTitulo').addEventListener('input', () => { rotTituloManual = true; rotDibu
 $('rotCantidad').addEventListener('input', rotDibujar);
 $('rotImprimir').addEventListener('click', () => {
   if (!$('rotHojas').querySelector('.rot-hoja')) { dlgAvisar('Escribí el lote y la cantidad de barriles.', { tipo: 'mal' }); $('rotLote').focus(); return; }
+  // No se imprime sin saber de qué color es la etiqueta (verde / blanca).
+  const plan = rotPlanImpresion($('rotLote').value, rotInfo, rotEleccion);
+  if (!plan.puede) {
+    dlgInformar({ titulo: 'Falta elegir el color de la etiqueta', texto: plan.motivo });
+    if ($('rotColor').scrollIntoView) $('rotColor').scrollIntoView({ block: 'center' });
+    return;
+  }
   document.body.classList.add('imprimiendo-rotulos');
   window.print();
 });
@@ -3078,6 +3137,23 @@ function conDibujarLotes(filas) {
 
 // Tocar un barril lleva a su ficha del Registro (estado, dónde está, historia).
 function conVerBarril(num) { opSeccion('registro'); regBuscarBarril(num); }
+// Escanear con la cámara del celular: abre directo la ficha de la barrica leída.
+let consultaModo = false;
+async function consultaAbrirCamara() {
+  consultaModo = true;
+  $('escTipoCam').textContent = '🔍 Buscar barrica';
+  await escAbrirCamara();
+  if (!$('overlayCamaraEsc').classList.contains('abierto')) consultaModo = false;
+}
+function consultaEscaneada(bruto) {
+  const num = normalizarCodigo(bruto);
+  if (!num) return;
+  escCerrarCamara();
+  if (!indiceInv.get(num)) { beep(true); dlgAvisar('El código ' + num + ' no figura en el inventario.', { tipo: 'mal' }); return; }
+  beep(false);
+  conVerBarril(num);
+}
+$('conBtnLeer').addEventListener('click', consultaAbrirCamara);
 // Tocar un lote muestra sus barriles.
 function conVerLote(lote) {
   $('conBuscar').value = lote;
@@ -4791,7 +4867,22 @@ async function alternarCintaRoja(num, despues) {
 }
 
 // --- modo "Escanear para cinta roja": varias barricas seguidas, motivo Degustación ---
-let cintaModo = false, cintaMarcadas = [];
+let cintaModo = false, cintaMarcadas = [], cintaAvisoDeshacer = null;
+function cintaDibujarLista() {
+  $('cintaContador').textContent = '🔴 ' + cintaMarcadas.length;
+  $('cintaLista').innerHTML = cintaMarcadas.slice(-12).reverse().map(n =>
+    `<span class="cinta-fila"><b>${escapeHtml(n)}</b> <button type="button" class="btn sec cinta-quitar" onclick="cintaQuitar(${argJs(n)})" aria-label="Quitar la cinta roja de ${escapeHtml(n)}">Quitar</button></span>`).join('');
+}
+// Saca la cinta roja de una barrica marcada en esta tanda (Deshacer del aviso o "Quitar" de la fila).
+async function cintaQuitar(num) {
+  const res = await pedirCintaRoja(num, null);
+  if (res.error) { beep(true); cintaFeedback('err', escapeHtml(res.error)); return false; }
+  cintaMarcadas = cintaMarcadas.filter(x => x !== num);
+  cintaDibujarLista();
+  cintaFeedback('aviso', `↩ Le quité la cinta roja a <span class="n-barril">${escapeHtml(num)}</span>. Total: <b>${cintaMarcadas.length}</b>`);
+  sondear();
+  return true;
+}
 function cintaFeedback(clase, html) {
   const fb = $('cintaFeedback');
   fb.style.display = 'block'; fb.className = clase; fb.innerHTML = html;
@@ -4815,8 +4906,10 @@ async function cintaEscaneada(bruto) {
   if (res.error) { beep(true); cintaFeedback('err', escapeHtml(res.error)); return; }
   beep(false);
   cintaMarcadas.push(num);
-  $('cintaContador').textContent = '🔴 ' + cintaMarcadas.length;
-  $('cintaLista').textContent = cintaMarcadas.slice(-12).reverse().join(' · ');
+  cintaDibujarLista();
+  // Marca al instante, pero con salida: el aviso trae Deshacer (POST cinta-roja quitar:true).
+  if (cintaAvisoDeshacer) cintaAvisoDeshacer.cerrar();
+  cintaAvisoDeshacer = dlgAvisar(`🔴 ${num} marcado con cinta roja.`, { tipo: 'ok', deshacer: () => { cintaAvisoDeshacer = null; cintaQuitar(num); } });
   cintaFeedback('ok', `🔴 <span class="n-barril">${escapeHtml(num)}</span> marcado con cinta roja (Degustación). Total: <b>${cintaMarcadas.length}</b>`);
   if ($('overlayCamaraEsc').classList.contains('abierto')) escFlashMarco();
   sondear();
@@ -5648,6 +5741,7 @@ const Vista3D = (() => {
 // Registro independiente de operaciones de llenado/vaciado de barriles.
 // Cada "orden" queda en estado.escaneos[] (se sincroniza laptop↔celular).
 const ESC_TIPO_LABEL = { vaciado: '⬇️ Vaciado', llenado: '⬆️ Llenado', llenado_vaciado: '🔁 Llenado y Vaciado' };
+const ESC_TIPO_NOMBRE = { vaciado: 'Vaciado', llenado: 'Llenado', llenado_vaciado: 'Llenado y Vaciado' };
 const ESC_TIPO_EXCEL = { vaciado: 'vaciado', llenado: 'llenado', llenado_vaciado: 'llenado y vaciado' };
 const CLAVE_ESC_DRAFT = 'mapaBarriles_escDraft';   // borrador local (por dispositivo, no se sincroniza)
 let escSesion = { tipo: null, codigos: [] };
@@ -5662,19 +5756,83 @@ function hoyISO() {
 
 function escAlAbrir() {
   if (!$('escFecha').value) $('escFecha').value = hoyISO();
+  escCargarOrdenes();
   escRestaurarBorrador();
   escDibujarHistorial();
   escSetContador();
 }
 
-function escElegirTipo(tipo) {
+// El color/ícono del modo activo (Llenado azul ⬆️, Vaciado ámbar ⬇️): se ve de lejos cuál es.
+function escPintarModo(tipo) {
+  const z = $('escZona');
+  z.classList.toggle('mod-llenado', tipo === 'llenado');
+  z.classList.toggle('mod-vaciado', tipo === 'vaciado');
+}
+
+// Cambiar de modo con barricas ya escaneadas las reetiquetaba todas sin avisar:
+// ahora pregunta primero (escPlanCambioModo, js/escaner-reglas.js).
+async function escElegirTipo(tipo) {
+  const plan = escPlanCambioModo(escSesion, tipo, ESC_TIPO_NOMBRE);
+  if (plan.accion === 'nada') { escEnfocarEscaner(); return; }
+  if (plan.accion === 'confirmar') {
+    const antes = escSesion;
+    const ok = await dlgConfirmar({ titulo: plan.titulo, texto: plan.texto, si: plan.si, no: plan.no });
+    if (!ok || escSesion !== antes) { escEnfocarEscaner(); return; }
+  }
+  const n = escSesion.codigos.length;
   escSesion.tipo = tipo;
   document.querySelectorAll('.esc-tipo').forEach(b => b.classList.toggle('activo', b.dataset.tipo === tipo));
   $('escZona').style.display = 'block';
+  escPintarModo(tipo);
   $('escTituloOp').textContent = ESC_TIPO_LABEL[tipo];
   $('escTipoCam').textContent = ESC_TIPO_LABEL[tipo];
+  if (plan.accion === 'confirmar') escFeedbackMostrar('ok', `Pasaste <b>${n}</b> ${n === 1 ? 'barrica' : 'barricas'} a <b>${escapeHtml(ESC_TIPO_NOMBRE[tipo])}</b>.`, false);
   $('escInput').focus();
   escGuardarBorrador();
+}
+
+// ---- OT: se elige de la lista de órdenes pendientes y se valida al guardar ----
+// La lista sale de GET /ordenes/api/lista (necesita rol en Prensas o Lotes). Si el
+// usuario no tiene acceso (403) o no hay red, la OT queda como texto libre con aviso.
+let escOrdenes = null, escOrdenesTs = 0, escOrdenesEnCurso = null;
+function escCargarOrdenes() {
+  if (escOrdenesEnCurso) return escOrdenesEnCurso;
+  if (escOrdenes && Date.now() - escOrdenesTs < 300000) return Promise.resolve(escOrdenes);
+  escOrdenesEnCurso = (async () => {
+    try {
+      const r = await fetch('/ordenes/api/lista', { cache: 'no-store' });
+      if (r.ok) { const j = await r.json(); escOrdenes = Array.isArray(j.ordenes) ? j.ordenes : null; escOrdenesTs = Date.now(); }
+      else escOrdenes = null;
+    } catch (e) { escOrdenes = null; }
+    escPintarListaOT();
+    escOrdenesEnCurso = null;
+    return escOrdenes;
+  })();
+  return escOrdenesEnCurso;
+}
+function escPintarListaOT() {
+  const dl = $('escOTLista');
+  if (!dl) return;
+  dl.innerHTML = otSugerencias(escOrdenes).map(o => {
+    const det = [o.fecha, o.tipo, (o.lotes || []).length ? 'lote ' + o.lotes.join(', ') : ''].filter(Boolean).join(' · ');
+    return `<option value="${escapeHtml(o.numero)}" label="${escapeHtml(det)}"></option>`;
+  }).join('');
+}
+function escMostrarAvisoOT() {
+  const t = otAviso(otValidar($('escOT').value, escOrdenes));
+  $('escOTAviso').textContent = t;
+  $('escOTAviso').hidden = !t;
+}
+// La OT quedó elegida (Enter, o tocada en la lista): avisa si no existe y devuelve
+// el foco al casillero de escaneo, para que la pistola siga escribiendo ahí.
+function escOTConfirmada() {
+  escMostrarAvisoOT();
+  const v = otValidar($('escOT').value, escOrdenes);
+  if (v.estado === 'ok' && v.orden.lotes && v.orden.lotes.length === 1 && !$('escLote').value.trim()) {
+    $('escLote').value = v.orden.lotes[0];
+    escGuardarBorrador();
+  }
+  escEnfocarEscaner();
 }
 
 function escSetContador() {
@@ -5704,6 +5862,7 @@ function escFeedbackMostrar(clase, html, enCamara) {
 }
 
 function escAgregar(bruto, enCamara) {
+  if (consultaModo) { consultaEscaneada(bruto); return; }
   if (cintaModo) { cintaEscaneada(bruto); return; }
   if (!escSesion.tipo) { dlgAvisar('Primero elegí el tipo de operación (Vaciado, Llenado o Llenado y Vaciado).', { tipo: 'mal' }); return; }
   const num = normalizarCodigo(bruto);
@@ -5858,6 +6017,7 @@ async function escEditarOrden(id) {
     $('escOT').value = oViva.ot || '';
     $('escLote').value = oViva.lote || '';
     document.querySelectorAll('.esc-tipo').forEach(b => b.classList.toggle('activo', b.dataset.tipo === oViva.tipo));
+    escPintarModo(oViva.tipo);
     $('escTituloOp').textContent = ESC_TIPO_LABEL[oViva.tipo] || '';
     $('escTipoCam').textContent = ESC_TIPO_LABEL[oViva.tipo] || '';
     $('escZona').style.display = 'block';
@@ -5898,6 +6058,19 @@ async function escGuardar() {
       fecha = $('escFecha').value.trim();
       ot = $('escOT').value.trim();
       lote = $('escLote').value.trim();
+    }
+    // La OT tiene que existir: se valida contra la lista de órdenes. Si no figura,
+    // se pide confirmación explícita (sin lista, ver otPideConfirmar, solo el aviso).
+    if (ot) {
+      if (escOrdenesEnCurso) await escOrdenesEnCurso;
+      const vOT = otValidar(ot, escOrdenes);
+      if (otPideConfirmar(vOT)) {
+        if (!await dlgConfirmar({ titulo: 'OT no encontrada', texto: 'La OT "' + ot + '" no figura entre las órdenes de trabajo.\n\nRevisá el número: si está mal, la orden queda atada a una OT que no existe.', si: 'Guardar igual', no: 'Corregir OT', peligro: true })) {
+          $('escOT').focus(); escMostrarAvisoOT();
+          return;
+        }
+        ot = $('escOT').value.trim();   // mientras preguntaba pudo corregirla
+      }
     }
     if (!estado.escaneos) estado.escaneos = [];
     // Editando: se actualiza la orden en su lugar. Conserva el id (otras pantallas la
@@ -6007,7 +6180,9 @@ function escLimpiarSesion() {
   escLoteManual = false;
   document.querySelectorAll('.esc-tipo').forEach(b => b.classList.remove('activo'));
   $('escZona').style.display = 'none';
+  escPintarModo(null);
   $('escOT').value = ''; $('escLote').value = '';
+  $('escOTAviso').hidden = true;
   $('escFeedback').style.display = 'none'; $('escFeedback').innerHTML = '';
   $('escTabla').innerHTML = '';
   escPintarModoEdicion();   // salir de la edición devuelve los botones a su nombre
@@ -6529,6 +6704,7 @@ function escRestaurarBorrador() {
   if (d.lote) $('escLote').value = d.lote;
   if (d.fecha) $('escFecha').value = d.fecha;
   document.querySelectorAll('.esc-tipo').forEach(b => b.classList.toggle('activo', b.dataset.tipo === d.tipo));
+  escPintarModo(d.tipo);
   $('escTituloOp').textContent = ESC_TIPO_LABEL[d.tipo] || '';
   $('escTipoCam').textContent = ESC_TIPO_LABEL[d.tipo] || '';
   $('escZona').style.display = 'block';
@@ -6538,7 +6714,7 @@ function escRestaurarBorrador() {
 
 // --- cámara del escáner ---
 async function escAbrirCamara() {
-  if (!escSesion.tipo && !cintaModo) { dlgAvisar('Primero elegí el tipo de operación.', { tipo: 'mal' }); return; }
+  if (!escSesion.tipo && !cintaModo && !consultaModo) { dlgAvisar('Primero elegí el tipo de operación.', { tipo: 'mal' }); return; }
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
     dlgInformar({ titulo: 'Sin cámara', texto: msgSinCamara() });
     return;
@@ -6593,12 +6769,15 @@ function escFlashMarco() {
 function escRenderListaCam() {
   const c = $('escListaCam');
   if (!c) return;
+  if (consultaModo) { c.innerHTML = ''; return; }
   if (cintaModo) { c.innerHTML = cintaMarcadas.slice(-8).reverse().map(x => `<span>${escapeHtml(x)}</span>`).join(''); return; }
   c.innerHTML = escSesion.codigos.slice(-8).reverse().map(x => `<span>${escapeHtml(x)}</span>`).join('');
 }
 
 function escCerrarCamara() {
   cintaModo = false;
+  consultaModo = false;
+  $('escTipoCam').textContent = ESC_TIPO_LABEL[escSesion.tipo] || '—';
   escTipearCerrar();
   pedidoCerrarForm();
   $('overlayCamaraEsc').classList.remove('abierto');
@@ -6703,7 +6882,30 @@ $('escInput').addEventListener('keydown', e => {
   if (v) escAgregar(v, false);
 });
 $('escLote').addEventListener('input', () => { escLoteManual = $('escLote').value.trim() !== ''; escGuardarBorrador(); });
-$('escOT').addEventListener('input', escGuardarBorrador);
+$('escOT').addEventListener('input', e => {
+  escGuardarBorrador();
+  $('escOTAviso').hidden = true;
+  // elegir una de la lista (datalist) no dispara Enter: tiene que devolver el foco igual
+  if (!('inputType' in e) || e.inputType === 'insertReplacementText') escOTConfirmada();
+});
+$('escOT').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); escOTConfirmada(); } });
+$('escOT').addEventListener('change', escMostrarAvisoOT);
+// al salir del campo sin tocar otro control (tocar afuera) el foco vuelve al escáner
+$('escOT').addEventListener('blur', () => setTimeout(() => {
+  if (!document.activeElement || document.activeElement === document.body) escEnfocarEscaner();
+}, 0));
+$('escLote').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); escEnfocarEscaner(); } });
+// atajos de la portada: caen ya en la tarea
+async function iniAtajo(a) {
+  opSeccion('escaner');
+  if (a === 'cinta') {
+    $('cintaCaja').open = true;
+    setTimeout(() => { $('cintaInput').focus(); if ($('cintaCaja').scrollIntoView) $('cintaCaja').scrollIntoView({ block: 'center' }); }, 0);
+    return;
+  }
+  await escElegirTipo(a);
+}
+document.querySelectorAll('#panel-inicio button[data-atajo]').forEach(b => b.addEventListener('click', () => iniAtajo(b.dataset.atajo)));
 $('escFecha').addEventListener('change', escGuardarBorrador);
 document.querySelectorAll('.esc-tipo').forEach(b => b.addEventListener('click', () => escElegirTipo(b.dataset.tipo)));
 $('escBtnCamara').addEventListener('click', escAbrirCamara);

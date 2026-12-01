@@ -41,11 +41,10 @@
       {
         id: 'cargar-analisis', titulo: 'Cargar análisis', descripcion: 'Pegar los datos del laboratorio, revisarlos y subirlos.',
         pasos: [
-          { ir: '#cargar', el: '#pasosCarga', titulo: 'Tres pasos', texto: 'Cargar un análisis tiene tres pasos: pegar los datos del laboratorio, revisarlos y cargarlos al historial.' },
-          { el: '#pasteArea', titulo: '1. Pegar', texto: 'Copiá las filas desde Excel (Ctrl+C) y pegalas acá con Ctrl+V. También podés elegir un archivo CSV.' },
-          { el: '#btnAnalizar', titulo: 'Analizar', texto: 'Cruza lo que pegaste con el maestro de Lotes. Todavía no se guarda nada: primero lo revisás.' },
-          { el: '#tPreview', titulo: '2. Revisar', texto: 'Acá aparece lo que se va a cargar. Los lotes que no existen se descartan y te avisamos cuáles.' },
-          { el: '#btnConfirmarCarga', titulo: '3. Cargar al historial', texto: 'Recién cuando apretás este botón los análisis pasan al historial.' },
+          { ir: '#cargar', el: '#pasosCarga', titulo: 'Dos pasos', texto: 'Cargar análisis son dos pasos: pegar los datos del laboratorio y tocar Cargar. Se revisan solos.' },
+          { el: '#pasteArea', titulo: '1. Pegar', texto: 'Copiá las filas desde Excel (Ctrl+C) y pegalas acá con Ctrl+V. Se revisan solas: no hay que tocar nada más.' },
+          { el: '#tPreview', titulo: 'Revisión automática', texto: 'Acá aparece lo que se va a cargar. Los lotes que no existen y los análisis repetidos se marcan y no se cargan.' },
+          { el: '#btnConfirmarCarga', titulo: '2. Cargar', texto: 'Este botón carga y guarda los análisis nuevos. Si te equivocaste, el aviso tiene Deshacer.' },
         ],
       },
       {

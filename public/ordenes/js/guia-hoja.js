@@ -24,7 +24,7 @@ function renglon(r, n, { puedeEditar, volver }){
     `<td class="gt-ctl"><button type="button" class="gt-agarre" data-id="${esc(r.id)}" title="Arrastrar para cambiar la prioridad (o ↑ ↓ con el teclado)" aria-label="Cambiar prioridad: arrastrá, o usá las flechas arriba y abajo">⠿</button>` + btn('mover-arriba', r.id, '▲', 'Subir') + btn('mover-abajo', r.id, '▼', 'Bajar') +
     (r.tipo === 'tarea' ? btn('hecha', r.id, '✓', 'Marcar hecha') : '') +
     (r.tipo !== 'orden' ? btn('tipo', r.id, r.tipo === 'nota' ? '☐' : '¶', r.tipo === 'nota' ? 'Pasar a tarea' : 'Pasar a nota') : '') +
-    btn('quitar', r.id, '✕', r.tipo === 'orden' ? 'Ocultar de la guía' : 'Quitar') + `</td>`;
+    btn('quitar', r.id, '✕', r.tipo === 'orden' ? 'Ocultar de la guía (se puede deshacer)' : 'Quitar (se puede deshacer)') + `</td>`;
   return `<tr class="gt-r gt-${r.tipo}" data-id="${esc(r.id)}"><td class="gt-num">${num}</td><td class="gt-chk">${caja}</td>` +
     `<td class="gt-cel">${txt}</td>${ctl}</tr>`;
 }

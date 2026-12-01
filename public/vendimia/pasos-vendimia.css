@@ -37,3 +37,5 @@
 @media(max-width:700px){#dashboard .rs-charts{grid-template-columns:1fr}#dashboard .rs-card{padding:12px}#dashboard .rs-titulo h2{font-size:21px}#dashboard .rs-metricas{grid-template-columns:repeat(2,minmax(0,1fr))}#dashboard .rs-met>strong{font-size:20px}}
 
 #dashboard .rs-rango{display:flex;gap:10px;align-items:end;flex-wrap:wrap}#dashboard .rs-rango label{min-width:140px}#dashboard .rs-rango input{min-height:38px}
+
+#dashboard .v7-mas{grid-column:1/-1}#dashboard .v7-mas summary{cursor:pointer;font-weight:600;padding:10px 12px;min-height:44px;border:1px dashed var(--line);border-radius:10px;background:#fff}#dashboard .v7-tabs-mas{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:7px;margin-top:7px}#dashboard .v7-tabs-mas button{white-space:normal;text-align:left;border:1px solid var(--line);border-radius:10px;background:#fff;padding:10px 12px;min-height:48px;font-size:13px}#dashboard .v7-tabs-mas button[aria-pressed=true]{background:var(--accent);color:white;border-color:var(--accent)}#dashboard .v7-tabs button[data-proxima="1"]:not([aria-pressed=true])::after{content:" · próxima";color:var(--accent);font-weight:700}

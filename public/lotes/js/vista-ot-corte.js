@@ -29,7 +29,7 @@ import { pintarLotes, conectarLotes, asegurarLotes, lotesDeSesion, validarCabece
          validarLotesOrigen, confirmarNumeroRepetido, armarOTDeSesion, registrarOT,
          iniciarSesionLotes, numeroOcupadoEnCarpeta, guardarBorrador, borrarBorrador, fotoDeSesion,
          restaurarLotes, fijarAlCambiarSesion, cargarSesionDeOT, guardarEdicionOT,
-         aceptarNumeroNuevo, precargarLotesOT } from './vista-ot-emitir.js';
+         aceptarNumeroNuevo, precargarLotesOT, datalistLotes } from './vista-ot-emitir.js';
 import { parsearCorte } from './corte-pegado.js';
 import { proponerNumero, resolverNumeroAlGuardar, chipCarpeta, cablearChipsCarpeta } from './guardar-ot.js';
 import { normalizarNumero } from './numero-ot.js';
@@ -158,7 +158,7 @@ export function abrirCorteOT(onListo, previo){
     if (paso === P_ORIGEN) return `
 <div style="text-align:left">
   <label for="oteLote" style="display:block;margin-bottom:6px;font-weight:600">Lotes de origen: los que van al tanque</label>
-  <input class="txt" id="oteLote" placeholder="Número de lote y Enter" style="width:100%;box-sizing:border-box">
+  <input class="txt" id="oteLote" list="oteLotesLista" autocomplete="off" placeholder="Lote, variedad o vasija: elegí de la lista" style="width:100%;box-sizing:border-box">${datalistLotes()}
   <div class="ote-agregar"><button class="btn" type="button" id="ocPegarBtn" title="Cargar lotes y litros copiados de una planilla de Excel">📋 Pegar desde Excel</button></div>
   <div id="ocPegar" style="display:none;margin-top:8px"></div>
   <div id="otePorLote" style="margin-top:12px;max-height:45vh;overflow:auto"></div>

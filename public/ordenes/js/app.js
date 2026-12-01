@@ -3,9 +3,10 @@
  * El estado (vista, filtros de los embudos y orden) vive en la URL: se puede
  * copiar y recargar. */
 'use strict';
-import { buscarTipos, nombreDeTipo, modulosEditablesDe, puedeEmitirOtras } from './catalogo.js';
+import { buscarTipos, nombreDeTipo, modulosEditablesDe, puedeEmitirOtras, accionEnter } from './catalogo.js';
 import { filtrar, conEtiquetaModulo, contarPendientes, estadoDeURL, urlDeEstado, urlAbrir, urlNueva, puedeEditarEnOrdenes,
-         ordenar, opcionesDe, lista, unirLista, hayFiltros, FILTROS, ESTADO_LIMPIO } from './lista.js';
+         ordenar, opcionesDe, lista, unirLista, hayFiltros, FILTROS, ESTADO_LIMPIO,
+         cuandoEfectivo, contarCuando, ordenarUrgencia, esAtrasada, puedeEjecutarDesdeLista, textoEjecutar } from './lista.js';
 import { alternarEmbudo, cerrarEmbudo, reanclarEmbudo } from './embudo.js';
 import { montarGuia } from './guia-vista.js';
 import { montarImpresa } from './guia-impresa.js';
@@ -26,6 +27,7 @@ const operaciones = () => accesosOperativos(CIW.modulos);
 const modulosEditables = () => { const m = modulosEditablesDe(CIW.modulos); return puedeEmitirOtras(CIW.modulos) ? [...m, 'otras'] : m; };
 const NOMBRE_MOD = { prensas: 'Prensas', lotes: 'Lotes', guia: 'Guía', otras: 'Otras órdenes' };
 const ESTADOS = { pendiente: ['Pendiente', 'aviso'], ejecutada: ['Ejecutada', 'ok'], anulada: ['Anulada', 'neutro'] };
+const AYUDA_NUEVA = 'Tocá el tipo de orden · con teclado: ↑ ↓ para elegir y Enter para abrir (si hay varios, Enter dos veces) · / o Ctrl+K para volver acá';
 const MSG_ERROR = 'No se pudo cargar la lista de órdenes. Probá recargar.';
 
 let _ordenes = null;          // null = cargando
@@ -33,6 +35,8 @@ let _error = false;           // la carga falló: se dice en la página
 let _estado = estadoDeURL(location.search);
 let _sel = 0;                 // tipo resaltado en Nueva orden
 let _qNueva = '';             // lo tipeado en Nueva orden (no va a la URL)
+let _enterOk = false;         // ya se eligió un tipo (↑ ↓ o un primer Enter): el próximo Enter abre
+const _ejecutando = new Set(); // filas con un "ejecutada" en vuelo (no doble clic)
 
 const aqui = () => location.pathname + location.search;
 const hoy = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
@@ -117,25 +121,39 @@ function pintarNueva(){
     `<label class="ord-sr" for="ordBusca">Buscar el tipo de orden</label>` +
     `<input type="search" id="ordBusca" class="ord-busca" placeholder="¿Qué orden vas a hacer?" autocomplete="off" ` +
     `aria-describedby="ordBuscaAyuda" value="${esc(_qNueva)}">` +
-    `<p class="ord-ayuda" id="ordBuscaAyuda">↑ ↓ para elegir · Enter para abrir · / o Ctrl+K para volver acá</p>` +
+    `<p class="ord-ayuda" id="ordBuscaAyuda" aria-live="polite">${esc(AYUDA_NUEVA)}</p>` +
     `<div id="ordTipos"></div>`;
   const inp = $('ordBusca');
-  inp.addEventListener('input', () => { _qNueva = inp.value; _sel = 0; pintarTipos(); });
+  inp.addEventListener('input', () => { _qNueva = inp.value; _sel = 0; _enterOk = false; pintarTipos(); });
   inp.addEventListener('keydown', e => {
     const tipos = [...document.querySelectorAll('#ordTipos .ord-tipo')];
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp'){
       e.preventDefault();
       if (!tipos.length) return;
       _sel = (_sel + (e.key === 'ArrowDown' ? 1 : -1) + tipos.length) % tipos.length;
-      marcarSel(tipos);
+      _enterOk = true;   // eligió a propósito: el Enter siguiente abre
+      marcarSel(tipos); avisarEnter(tipos);
     } else if (e.key === 'Enter'){
       e.preventDefault();
+      const que = accionEnter({ total: tipos.length, confirmado: _enterOk });
       const t = tipos[_sel] || tipos[0];
-      if (t) location.href = t.href;
+      if (que === 'abrir' && t) location.href = t.href;
+      else if (que === 'resaltar'){ _enterOk = true; marcarSel(tipos); avisarEnter(tipos); }
     }
   });
   pintarTipos();
   inp.focus();
+}
+
+/* Dice en voz alta qué pasa con Enter (lector de pantalla incluido). */
+function avisarEnter(tipos){
+  const a = $('ordBuscaAyuda');
+  if (!a) return;
+  const t = tipos[_sel];
+  const nombre = t ? t.querySelector('b')?.textContent || '' : '';
+  a.textContent = tipos.length === 1 ? `Enter abre «${nombre}»`
+    : tipos.length > 1 && _enterOk ? `Enter otra vez abre «${nombre}» · o tocá el que quieras`
+    : AYUDA_NUEVA;
 }
 
 function marcarSel(tipos){
@@ -162,7 +180,8 @@ function pintarTipos(){
         `<b>${esc(t.nombre)}</b><span>${esc(t.desc)}</span></a></li>`).join('') +
       `</ul></section>`;
   }).join('') + `</div>`;
-  marcarSel([...caja.querySelectorAll('.ord-tipo')]);
+  const lis = [...caja.querySelectorAll('.ord-tipo')];
+  marcarSel(lis); avisarEnter(lis);
 }
 
 /* ---------- Pendientes / Historial ----------
@@ -180,6 +199,46 @@ const COLUMNAS = [
 ];
 
 const deLaVista = () => filtrar(_ordenes || [], { vista: _estado.v });
+
+/* Pendientes: Hoy / Esta semana / Todas. La elección se recuerda (por pestaña
+ * de la lista) en este navegador; sin elección, abre en "Hoy y atrasadas". */
+const CLAVE_CUANDO = 'ciw.ordenes.cuando.';
+const leerCuando = v => { try { return localStorage.getItem(CLAVE_CUANDO + v) || ''; } catch (_) { return ''; } };
+const guardarCuando = (v, x) => { try { localStorage.setItem(CLAVE_CUANDO + v, x); } catch (_) { /* sin almacenamiento: no se recuerda */ } };
+const CUANDO_BOTONES = [['hoy', 'Hoy y atrasadas'], ['semana', 'Esta semana'], ['todas', 'Todas']];
+const cuandoActual = () => cuandoEfectivo(_estado, leerCuando(_estado.v));
+
+function barraCuando(cuando, hoyIso){
+  const n = contarCuando(deLaVista(), hoyIso);
+  return `<div class="ord-cuando" role="group" aria-label="Qué órdenes pendientes ver">` + CUANDO_BOTONES.map(([k, txt]) =>
+    `<button type="button" class="ord-cuando-b${k === cuando ? ' on' : ''}" data-cuando="${k}" aria-pressed="${k === cuando}">${esc(txt)} <span class="ord-cuando-n">${n[k]}</span></button>`).join('') + `</div>`;
+}
+
+/* ✓ Ejecutada desde la fila (solo las "otras"): confirma nombrando la OT, la lee
+ * para tener su versión y la marca. Ejecutada no se deshace: por eso confirma. */
+async function ejecutarFila(clave){
+  const o = (_ordenes || []).find(x => x.modulo + ':' + x.id === clave);
+  if (!o || _ejecutando.has(clave)) return;
+  const ci = window.CI;
+  if (!ci?.confirmar) return;
+  if (!(await ci.confirmar({ titulo: 'Marcar como ejecutada', texto: textoEjecutar(o, nombreDeTipo(o.tipo)), si: 'Sí, ejecutada' }))) return;
+  _ejecutando.add(clave); pintarTabla();
+  try {
+    const g = await fetch('/ordenes/api/otras?id=' + encodeURIComponent(o.id), { cache: 'no-store' });
+    const gj = await g.json().catch(() => ({}));
+    if (!g.ok) throw new Error((gj.detalles && gj.detalles[0]) || gj.error || 'No se pudo leer la orden.');
+    if (!gj.puedeEditar) throw new Error('No tenés permiso para ejecutar esta orden.');
+    if (gj.estado !== 'pendiente') throw new Error('La orden ya no está pendiente. Recargá la lista.');
+    const r = await fetch('/ordenes/api/otras/estado', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: o.id, estado: 'ejecutada', version: gj.version }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error((j.detalles && j.detalles[0]) || j.error || 'No se pudo marcar ejecutada.');
+    o.estado = 'ejecutada';
+    ci.avisar?.('Orden N° ' + (o.numero || 's/n') + ' marcada como ejecutada.', { tipo: 'ok' });
+  } catch (e) {
+    ci.avisar?.(e.message || 'No se pudo completar. Revisá la conexión.', { tipo: 'mal' });
+  } finally { _ejecutando.delete(clave); pintarTabla(); }
+}
 
 /* Cada cambio de filtro u orden reemplaza la URL (no apila historial) y
  * repinta solo la tabla: el embudo abierto sigue abierto. */
@@ -248,28 +307,34 @@ function pintarTabla(){
   if (_ordenes === null){ caja.innerHTML = `<p class="ord-msg">Cargando órdenes…</p>`; return; }
   if (_error){ caja.innerHTML = `<p class="ord-msg">${esc(MSG_ERROR)}</p>`; return; }
   const total = deLaVista().length;
-  const filas = ordenar(filtrar(_ordenes, { ..._estado, vista: v }), _estado.orden, { nombre: nombreDeTipo });
-  const filtrado = hayFiltros(_estado);
+  const h = hoy(), volver = aqui();
+  const cuando = cuandoActual();
+  const sel = filtrar(_ordenes, { ..._estado, vista: v, cuando, hoy: h });
+  // Sin orden elegido, Pendientes va por urgencia (atrasadas, hoy, próximas); Historial, lo más nuevo arriba.
+  const filas = v === 'pendientes' && !_estado.orden ? ordenarUrgencia(sel, h) : ordenar(sel, _estado.orden, { nombre: nombreDeTipo });
+  const filtrado = hayFiltros(_estado), recorte = v === 'pendientes' && cuando !== 'todas';
   // Pendientes e Historial: con rol en los dos módulos, cada fila dice de cuál.
   const conMod = conEtiquetaModulo(filas, modulosConRol());
-  const h = hoy(), volver = aqui();
   const cuerpo = filas.length ? filas.map(o => {
     const [estTxt, estCls] = ESTADOS[o.estado] || [o.estado, 'neutro'];
     const prog = o.estado === 'pendiente' && String(o.fecha || '') > h;
+    const tarde = esAtrasada(o, h), clave = o.modulo + ':' + o.id;
     return `<tr class="ord-fila">` +
-      `<td><a class="ord-abrir" href="${esc(urlAbrir(o, volver))}">${esc(o.numero || '—')}</a>${puedeEditarEnOrdenes(o) ? ` <a class="ord-editar" href="${esc(urlAbrir(o, volver))}" title="Abrir la orden para editarla o eliminarla">Editar</a>` : ''}${puedeProgramar(o) ? ` <button type="button" class="ord-prog" data-prog="${esc(o.modulo + ':' + o.id)}" title="Imprimir o programar la impresión de esta orden">Imprimir…</button>` : ''}</td>` +
+      `<td><a class="ord-abrir" href="${esc(urlAbrir(o, volver))}">${esc(o.numero || '—')}</a>${puedeEditarEnOrdenes(o) ? ` <a class="ord-editar" href="${esc(urlAbrir(o, volver))}" title="Abrir la orden para editarla, anularla o eliminarla">Editar</a>` : ''}${puedeEjecutarDesdeLista(o, CIW.modulos) ? ` <button type="button" class="ord-ok" data-ejecutar="${esc(clave)}"${_ejecutando.has(clave) ? ' disabled' : ''} title="Marcar ejecutada sin abrir la orden (pide confirmación)" aria-label="Marcar ejecutada la orden ${esc(o.numero || '')}">✓ Ejecutada</button>` : ''}${puedeProgramar(o) ? ` <button type="button" class="ord-prog" data-prog="${esc(o.modulo + ':' + o.id)}" title="Imprimir o programar la impresión de esta orden">Imprimir…</button>` : ''}</td>` +
       `<td>${conMod ? `<span class="ci-pill neutro ord-mod">${esc(NOMBRE_MOD[o.modulo] || o.modulo)}</span>` : ''}${esc(nombreDeTipo(o.tipo))}</td>` +
-      `<td>${prog ? '<span title="Programada">📅</span> ' : ''}${esc(fmtFecha(o.fecha))}${prog ? '<span class="ord-sr"> (programada)</span>' : ''}</td>` +
+      `<td>${prog ? '<span title="Programada">📅</span> ' : ''}${esc(fmtFecha(o.fecha))}${prog ? '<span class="ord-sr"> (programada)</span>' : ''}${tarde ? ' <span class="ci-pill mal">Atrasada</span>' : o.estado === 'pendiente' && o.fecha === h ? ' <span class="ci-pill aviso">Hoy</span>' : ''}</td>` +
       `<td>${celdaLotes(o)}</td>` +
       `<td><span class="ci-pill ${estCls}">${esc(estTxt)}</span></td>` +
       `<td>${esc(o.emitio)}</td>` +
       `</tr>`;
   }).join('') : `<tr><td colspan="${COLUMNAS.length}" class="ord-vacia">${filtrado
       ? 'Ninguna orden con estos filtros.'
+      : recorte ? (cuando === 'hoy' ? 'No hay órdenes para hoy ni atrasadas. Tocá «Esta semana» o «Todas» para ver las próximas.' : 'No hay órdenes pendientes esta semana. Tocá «Todas» para ver las próximas.')
       : v === 'historial' ? 'Todavía no hay órdenes en el historial.' : 'No hay órdenes pendientes.'}</td></tr>`;
   // Los títulos (y sus embudos) quedan aunque no haya filas: hay que poder sacar el filtro.
   caja.innerHTML =
-    `<div class="ord-resumen" aria-live="polite"><span>${filtrado
+    (v === 'pendientes' ? barraCuando(cuando, h) : '') +
+    `<div class="ord-resumen" aria-live="polite"><span>${filtrado || recorte
       ? `${filas.length} de ${total} ${total === 1 ? 'orden' : 'órdenes'}`
       : `${total} ${total === 1 ? 'orden' : 'órdenes'}`}</span>` +
     (filtrado ? `<button type="button" class="ord-limpiar" data-limpiar>Limpiar filtros</button>` : '') +
@@ -305,6 +370,17 @@ document.addEventListener('click', e => {
   if (!caja || !caja.contains(e.target)) return;
   const prog = e.target.closest('[data-prog]');
   if (prog){ programarFila(prog.dataset.prog); return; }
+  const ejec = e.target.closest('[data-ejecutar]');
+  if (ejec){ ejecutarFila(ejec.dataset.ejecutar); return; }
+  const cu = e.target.closest('[data-cuando]');
+  if (cu){
+    // Elegir Hoy / Semana / Todas se recuerda, y suelta los filtros de búsqueda (que lo levantaban).
+    guardarCuando(_estado.v, cu.dataset.cuando);
+    cerrarEmbudo();
+    cambiarFiltro({ cuando: cu.dataset.cuando, desde: '', hasta: '', fechas: '', n: '', numeros: '', lote: '', q: '' });
+    $('ordTabla')?.querySelector(`[data-cuando="${cu.dataset.cuando}"]`)?.focus();
+    return;
+  }
   const emb = e.target.closest('[data-emb]');
   if (emb){
     const col = COLUMNAS.find(c => c.emb.k === emb.dataset.emb);

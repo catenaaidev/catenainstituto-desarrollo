@@ -82,10 +82,12 @@ describe('B. Editar y Eliminar en toda OT no ejecutada', () => {
     const o = { id: 'oh-1', tipo: 'agregados', ot: 'B241', fecha: '2026-11-04', estado: 'pendiente', anulada: null };
     const p = htmlCabeceraOrden(o, { puedeEditar: true });
     expect(p).toContain('data-oha="editar"');
-    expect(p).toContain('Eliminar');
+    expect(p).toContain('Anular orden');
+    expect(p).toContain('oh-sep');
+    expect(p.indexOf('data-oha="anular"')).toBeGreaterThan(p.indexOf('data-oha="ejecutar"') + 200);
     const e = htmlCabeceraOrden({ ...o, estado: 'ejecutada', ejecutada_por: 'Ana', ejecutada_el: '2026-11-05' }, { puedeEditar: true });
     expect(e).not.toContain('data-oha="editar"');
-    expect(e).not.toContain('Eliminar');
+    expect(e).not.toContain('Anular orden');
   });
   it('Ordenes: enlace Editar solo en pendientes (no ejecutadas, anuladas ni guia)', () => {
     expect(puedeEditarEnOrdenes({ modulo: 'lotes', estado: 'pendiente' })).toBe(true);
