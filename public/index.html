@@ -224,7 +224,7 @@ const PESO_ROL = { lector: 1, editor: 2, admin: 3 };
 function rolDe(m, modulos) {
   if (m.id !== 'ordenes' && m.id !== 'inventario') return modulos[m.id];
   return (m.id === 'inventario' ? ['barriles', 'lotes'] : ['prensas', 'lotes']).map(k => modulos[k]).filter(r => PESO_ROL[r])
-    .sort((a, b) => PESO_ROL[b] - PESO_ROL[a])[0];
+    .sort((a, b) => PESO_ROL[b] - PESO_ROL[a])[0] || (m.id === 'ordenes' && PESO_ROL[modulos.vendimia] ? 'lector' : undefined);
 }
 
 function esc(s) {

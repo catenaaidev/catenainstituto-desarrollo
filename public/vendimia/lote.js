@@ -90,6 +90,7 @@ export function crearPanel({api, ciw, abrirDocumentos, ocultarDocumentos, avisar
       h('div', {class: 'v7-cab'},
         h('div', {}, h('div', {class: 'v7-lote'}, 'Lote ', h('b', {}, L.ing.lote), info.demo ? chip('rojo', 'DEMOSTRACIÓN') : null),
           h('div', {class: 'v7-vino'}, [info.variedad || L.ing.variedad || 'Variedad sin indicar', info.id_texto].filter(Boolean).join(' · ')),
+          h('a', {class:'ci-btn chico',href:'/integracion/?lote='+encodeURIComponent(L.ing.lote)}, 'Ficha integral'),
           h('div', {class: 'muted'}, `Recepción ${L.ing.recepcion ? L.ing.recepcion.split('-').reverse().join('/') : 'sin fecha'} · Estado: ${({borrador: 'Borrador', en_proceso: 'En proceso', finalizado: 'Finalizado'})[L.ing.estado]}`)),
         v ? h('div', {class: 'v7-proxima', 'data-bloq': v.proxima.bloqueo ? '1' : ''}, h('small', {}, `Próxima acción · vasija ${vasija} · ${v.proxima.quien}`), h('strong', {}, v.proxima.texto), v.proxima.bloqueo ? h('span', {}, '⚠ ' + v.proxima.bloqueo) : null)
           : h('div', {class: 'v7-proxima'}, h('small', {}, 'Próxima acción'), h('strong', {}, 'Cargar el análisis inicial e indicar la vasija'))),

@@ -36,7 +36,8 @@ describe('Prensas: modo órdenes con la pantalla en la URL', () => {
 
 describe('Lotes: modo órdenes con la pantalla en la URL', () => {
   const nucleo = env.LOTES_JS['js/nucleo.js'];
-  const app = env.LOTES_JS['app.js'];
+  // Git en Windows (autocrlf) puede dejar el archivo con CRLF: se compara sin importar el fin de línea.
+  const app = env.LOTES_JS['app.js'].replace(/\r\n/g, '\n');
   it('mostrarTab no anota la pantalla en modo órdenes', () => {
     const f = cuerpo(nucleo, 'export function mostrarTab(nombre, op = {}){');
     expect(f).toMatch(/if \(enModoOrdenes\(\)\)\{[^\n]*replaceState/);

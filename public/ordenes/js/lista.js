@@ -159,14 +159,16 @@ export function urlDeEstado(e){
 
 const _volver = v => '&volver=' + encodeURIComponent(v || '/ordenes/');
 
-export const urlAbrir = (o, volver) => o.modulo === 'guia'
+export const urlAbrir = (o, volver) => o.modulo === 'vendimia'
+  ? '/vendimia/?periodo=' + encodeURIComponent(o.periodo_id || '') + '&ot=' + encodeURIComponent(o.id)
+  : o.modulo === 'guia'
   ? '/ordenes/?v=guia&impresa=' + encodeURIComponent(o.id)
   : o.modulo === 'otras'
   ? '/ordenes/?v=otra&otra=' + encodeURIComponent(o.id)
   : '/' + o.modulo + '/?orden=' + encodeURIComponent(o.id) + _volver(volver);
 
 /* Toda OT no ejecutada (ni anulada) se edita en su modulo; las ejecutadas son solo lectura. */
-export const puedeEditarEnOrdenes = o => !!o && o.modulo !== 'guia' && o.estado === 'pendiente';
+export const puedeEditarEnOrdenes = o => !!o && o.modulo !== 'guia' && o.modulo !== 'vendimia' && o.estado === 'pendiente';
 
 export const urlNueva = (t, volver) => t.modulo === 'otras'
   ? '/ordenes/?v=otra&nt=' + encodeURIComponent(t.id)

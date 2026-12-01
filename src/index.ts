@@ -30,6 +30,7 @@ import {
 } from './auth';
 import { rutasAdmin } from './admin';
 import { rutaTablero } from './tablero';
+import { rutaIntegracion } from './integracion/ruta';
 import { rutaVasija } from './vasija';
 import { rutasInsumos } from './insumos/rutas';
 import { json } from './respuestas';
@@ -166,6 +167,8 @@ export default {
 
     // ---- Tablero de inicio: alertas y configuración de los módulos del usuario ----
     if (ruta === '/api/tablero') return rutaTablero(req, env);
+
+    if (ruta === '/api/integracion/lote') return rutaIntegracion(req, env);
 
     // ---- Tablero de una vasija (QR del tanque / barrica) ----
     if (ruta === '/api/vasija') {
@@ -333,7 +336,7 @@ async function servirOrdenes(req: Request, env: Env, inventario = false): Promis
   const { results } = await env.DB.prepare('SELECT modulo, rol, nombre FROM perfiles WHERE email = ?')
     .bind(email).all<{ modulo: string; rol: string; nombre: string | null }>();
   const modulos = Object.fromEntries((results ?? []).map((r) => [r.modulo, r.rol]));
-  const rol = inventario ? (modulos.lotes || modulos.barriles) : rolOrdenes(modulos);
+  const rol = inventario ? (modulos.lotes || modulos.barriles) : (rolOrdenes(modulos) || modulos.vendimia);
   if (!rol) return Response.redirect(new URL('/', req.url).toString(), 302);
 
   const url = new URL(req.url);

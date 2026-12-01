@@ -83,6 +83,7 @@ li .f{color:var(--muted);font-size:12.5px;margin-right:6px}
     g.appendChild(dato('Variedad', d.variedad));
     if (d.etapa) g.appendChild(dato('Etapa', d.etapa));
     cuerpo.appendChild(g);
+    for (var l of d.lotes || []) { if (!l.lote) continue; var aL = el('a', '', 'Ficha integral · lote ' + l.lote); aL.href = '/integracion/?lote=' + encodeURIComponent(l.lote); var pL = el('p'); pL.appendChild(aL); cuerpo.appendChild(pL); }
 
     var a = d.ultimo_analisis;
     if (a) {

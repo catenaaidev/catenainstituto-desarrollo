@@ -20,12 +20,12 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const CIW = window.CIW || { modulos: {} };
 CIW.modulos = CIW.modulos || {};
-const MODULOS = ['prensas', 'lotes'];
+const MODULOS = ['prensas', 'lotes', 'vendimia'];
 const modulosConRol = () => MODULOS.filter(m => CIW.modulos[m]);
 const operaciones = () => accesosOperativos(CIW.modulos);
 // Editables = con rol editor/admin Y con tipos en el catálogo.
 const modulosEditables = () => { const m = modulosEditablesDe(CIW.modulos); return puedeEmitirOtras(CIW.modulos) ? [...m, 'otras'] : m; };
-const NOMBRE_MOD = { prensas: 'Prensas', lotes: 'Lotes', guia: 'Guía', otras: 'Otras órdenes' };
+const NOMBRE_MOD = { prensas: 'Prensas', lotes: 'Lotes', guia: 'Guía', otras: 'Otras órdenes', vendimia: 'Vendimia' };
 const ESTADOS = { pendiente: ['Pendiente', 'aviso'], ejecutada: ['Ejecutada', 'ok'], anulada: ['Anulada', 'neutro'] };
 const AYUDA_NUEVA = 'Tocá el tipo de orden · con teclado: ↑ ↓ para elegir y Enter para abrir (si hay varios, Enter dos veces) · / o Ctrl+K para volver acá';
 const MSG_ERROR = 'No se pudo cargar la lista de órdenes. Probá recargar.';
@@ -74,7 +74,8 @@ function cablearIr(raiz){
 function vistas(){
   const v = [];
   if (modulosEditables().length) v.push(['nueva', 'Nueva orden']);
-  v.push(['pendientes', 'Pendientes'], ['historial', 'Historial'], ['guia', 'Guía de trabajos']);
+  v.push(['pendientes', 'Pendientes'], ['historial', 'Historial']);
+  if (CIW.modulos.prensas || CIW.modulos.lotes) v.push(['guia', 'Guía de trabajos']);
   return v;
 }
 
@@ -96,7 +97,7 @@ function pintarPortada(){
   if (modulosEditables().length) tarjetas.push(['nueva', 'Nueva orden', 'Emití una orden de trabajo', 'Empezar →']);
   tarjetas.push(['pendientes', 'Pendientes', 'Órdenes emitidas que falta ejecutar', conteo]);
   tarjetas.push(['historial', 'Historial', 'Órdenes ejecutadas y anuladas', 'Ver →']);
-  tarjetas.push(['guia', 'Guía de trabajos', 'Las tareas del día para la bodega, con lo pendiente', 'Abrir →']);
+  if (CIW.modulos.prensas || CIW.modulos.lotes) tarjetas.push(['guia', 'Guía de trabajos', 'Las tareas del día para la bodega, con lo pendiente', 'Abrir →']);
   $('ordCuerpo').innerHTML =
     `<ul class="ord-portada" style="--n:${Math.min(tarjetas.length + operaciones().length, 3)}">` +
     tarjetas.map(([v, nm, ds, rl]) =>
@@ -321,7 +322,7 @@ function pintarTabla(){
     const tarde = esAtrasada(o, h), clave = o.modulo + ':' + o.id;
     return `<tr class="ord-fila">` +
       `<td><a class="ord-abrir" href="${esc(urlAbrir(o, volver))}">${esc(o.numero || '—')}</a>${puedeEditarEnOrdenes(o) ? ` <a class="ord-editar" href="${esc(urlAbrir(o, volver))}" title="Abrir la orden para editarla, anularla o eliminarla">Editar</a>` : ''}${puedeEjecutarDesdeLista(o, CIW.modulos) ? ` <button type="button" class="ord-ok" data-ejecutar="${esc(clave)}"${_ejecutando.has(clave) ? ' disabled' : ''} title="Marcar ejecutada sin abrir la orden (pide confirmación)" aria-label="Marcar ejecutada la orden ${esc(o.numero || '')}">✓ Ejecutada</button>` : ''}${puedeProgramar(o) ? ` <button type="button" class="ord-prog" data-prog="${esc(o.modulo + ':' + o.id)}" title="Imprimir o programar la impresión de esta orden">Imprimir…</button>` : ''}</td>` +
-      `<td>${conMod ? `<span class="ci-pill neutro ord-mod">${esc(NOMBRE_MOD[o.modulo] || o.modulo)}</span>` : ''}${esc(nombreDeTipo(o.tipo))}</td>` +
+      `<td>${conMod ? `<span class="ci-pill neutro ord-mod">${esc(NOMBRE_MOD[o.modulo] || o.modulo)}</span>` : ''}${esc(nombreDeTipo(o.tipo))}${o.modulo === 'vendimia' ? ` <small>· ${esc(({programada:'Programada',emitida:'Emitida',en_ejecucion:'En ejecución',parcial:'Parcial',ejecutada:'Ejecutada',cancelada:'Cancelada'})[o.estado_origen] || o.estado_origen || '')}</small>` : ''}</td>` +
       `<td>${prog ? '<span title="Programada">📅</span> ' : ''}${esc(fmtFecha(o.fecha))}${prog ? '<span class="ord-sr"> (programada)</span>' : ''}${tarde ? ' <span class="ci-pill mal">Atrasada</span>' : o.estado === 'pendiente' && o.fecha === h ? ' <span class="ci-pill aviso">Hoy</span>' : ''}</td>` +
       `<td>${celdaLotes(o)}</td>` +
       `<td><span class="ci-pill ${estCls}">${esc(estTxt)}</span></td>` +
@@ -347,7 +348,7 @@ function pintarTabla(){
 
 /* Imprimir / programar la impresión de una fila de la lista. Las OT 'otras' salen con su
  * hoja completa; las de Lotes y Prensas, con un resumen (su hoja se arma en su módulo). */
-const puedeProgramar = o => !!o && o.estado === 'pendiente' && o.modulo !== 'guia' &&
+const puedeProgramar = o => !!o && o.estado === 'pendiente' && o.modulo !== 'guia' && o.modulo !== 'vendimia' &&
   (o.modulo === 'otras' ? ['lotes', 'prensas'].some(m => ['editor', 'admin'].includes(CIW.modulos[m])) : ['editor', 'admin'].includes(CIW.modulos[o.modulo]));
 
 async function programarFila(clave){
@@ -449,5 +450,23 @@ window.addEventListener('popstate', () => { _estado = estadoDeURL(location.searc
   // Nueva orden y la Guía no dependen de la lista: no se repintan de nuevo.
   if (_estado.v === 'nueva' || _estado.v === 'guia' || _estado.v === 'otra') return;
   // En una lista solo cambia la tabla (los embudos toman los valores al abrirse).
-  pintarTabla();
+  if(!_estado.v)pintarPortada();else pintarTabla();
 })();
+
+// Actualización de listas de consulta, sin repintar formularios ni embudos abiertos.
+let _refrescandoIntegral = false;
+async function refrescarIntegral(){
+  if (_refrescandoIntegral || document.hidden || _ejecutando.size || !['','pendientes','historial'].includes(_estado.v)) return;
+  if (document.activeElement?.matches('input,textarea,select,[contenteditable=true]') || document.querySelector('dialog[open], .ord-emb-panel')) return;
+  _refrescandoIntegral = true;
+  try {
+    const r=await fetch('/ordenes/api/lista',{cache:'no-store'});
+    if(r.status===401||r.status===403){_ordenes=[];_error=true;if(!_estado.v)pintarPortada();else pintarTabla();return;}
+    if(!r.ok) return;
+    const j=await r.json();
+    if(!Array.isArray(j.ordenes)||!['','pendientes','historial'].includes(_estado.v))return;
+    if(_error||JSON.stringify(j.ordenes)!==JSON.stringify(_ordenes)){_ordenes=j.ordenes;_error=false;if(!_estado.v)pintarPortada();else pintarTabla();}
+  } finally {_refrescandoIntegral=false;}
+}
+setInterval(()=>refrescarIntegral().catch(()=>{}),15000);
+window.addEventListener('focus',()=>refrescarIntegral().catch(()=>{}));

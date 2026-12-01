@@ -13,9 +13,9 @@ import { esEjecutado } from '../lotes/motores/movimientos';
 export type EstadoOrden = 'pendiente' | 'ejecutada' | 'anulada';
 
 export interface ResumenOrden {
-  modulo: 'prensas' | 'lotes' | 'guia' | 'otras';
+  modulo: 'prensas' | 'lotes' | 'guia' | 'otras' | 'vendimia';
   id: string;
-  fuente: 'ordenes_trabajo' | 'ordenes_correccion' | 'ordenes_hojas' | 'guia_impresas' | 'ordenes_otras';
+  fuente: 'ordenes_trabajo' | 'ordenes_correccion' | 'ordenes_hojas' | 'guia_impresas' | 'ordenes_otras' | 'vend_ot';
   /** Id de plantilla de OT ('barricas-barricas', 'traslado'…) o 'correccion'. */
   tipo: string;
   numero: string;
@@ -24,6 +24,10 @@ export interface ResumenOrden {
   lotes: string[];
   lote_corte: string;
   emitio: string;
+  periodo_id?: string;
+  vasija?: string;
+  estado_origen?: string;
+  version_origen?: number;
 }
 
 export type Fila = Record<string, unknown>;
@@ -36,7 +40,7 @@ const lotesDe = (o: Fila) => filas(o.lotes).map((l) => txt(l.lote)).filter(Boole
 const sinMovimientos = (ot: Fila) => ot.sin_movimientos === true;
 const lotesDeOT = (ot: Fila) => sinMovimientos(ot)
   ? [...new Set(filas(ot.muestras).map((f) => txt(f.lote)).filter(Boolean))]
-  : lotesDe(ot);
+  : [...new Set([...lotesDe(ot), ...filas(ot.destinos_extra).map(d => txt(d.lote)), ...filas(ot.lotes).flatMap(l => filas(l.destinos_extra).map(d => txt(d.lote)))].filter(Boolean))];
 
 function deTrabajo(datos: Fila): ResumenOrden[] {
   const vivos = new Set(filas(datos.movimientos).map((m) => m.id));

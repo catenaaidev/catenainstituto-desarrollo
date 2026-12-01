@@ -34,7 +34,7 @@
     });
     // Órdenes de trabajo no es un módulo con rol propio: se ve con rol en prensas o lotes.
     if (actual === 'ordenes') p.push('<span class="aqui" aria-current="page">' + NOMBRES.ordenes + '</span>');
-    else if (modulos.prensas || modulos.lotes) p.push('<a href="/ordenes/">' + NOMBRES.ordenes + '</a>');
+    else if (modulos.prensas || modulos.lotes || modulos.vendimia) p.push('<a href="/ordenes/">' + NOMBRES.ordenes + '</a>');
     // Reporte de gerencia: solo en los módulos que lo tienen.
     if (actual === 'prensas' || actual === 'lotes') {
       p.push('<span class="sep ancho" aria-hidden="true"></span>');
@@ -43,6 +43,7 @@
     }
     if (actual === 'inventario') p.push('<span class="aqui" aria-current="page">Inventario</span>');
     else if (modulos.barriles || modulos.lotes) p.push('<a href="/inventario/">Inventario</a>');
+    if (modulos.prensas || modulos.lotes || modulos.barriles || modulos.vendimia) p.push('<a href="/integracion/">Ficha integral</a>');
     var yo = ctx.nombre
       ? esc(ctx.nombre) + (ctx.rol ? ' <span class="rol">' + esc(ctx.rol) + '</span>' : '')
       : '';

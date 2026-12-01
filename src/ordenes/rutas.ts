@@ -9,6 +9,7 @@ import { json } from '../respuestas';
 import { resumenOrdenes, numerosDeDocumento, type ResumenOrden, type Fila } from './resumen';
 import { leerGuia, escribirGuia, problemaGuia, normalizarGuia, type Guia } from './guia';
 import { rutasOtras, resumenOtras, numerosOtras } from './otras';
+import { resumenVendimia } from '../integracion/vendimia-ordenes';
 import { rutasImprimir } from './imprimir';
 import { problemaImpresa, guardarImpresa, leerImpresa, resumenImpresas, numerosImpresas, type Foto } from './impresas';
 
@@ -21,6 +22,7 @@ function esFaltaTabla(e: unknown): boolean {
 }
 
 const FUENTES = ['lotes', 'prensas'] as const;
+const LECTURA = [...FUENTES, 'vendimia'] as const;
 const PESO: Record<string, number> = { lector: 1, editor: 2, admin: 3 };
 
 /** El mayor rol entre prensas y lotes (barriles no cuenta). */
@@ -36,13 +38,13 @@ export function rolOrdenes(modulos: Record<string, string | null | undefined>): 
 /* D1 queda lejos del Worker (~150 ms por consulta): todo lo que se puede
  * pedir junto se pide junto. Los roles salen de UNA consulta (antes, una por
  * módulo) y los documentos de UNA tanda (antes, uno detrás del otro). */
-async function rolesDe(req: Request, env: Env): Promise<Partial<Record<(typeof FUENTES)[number], Rol>>> {
+async function rolesDe(req: Request, env: Env): Promise<Partial<Record<(typeof LECTURA)[number], Rol>>> {
   const email = await emailDelUsuario(req, env);
   if (!email) return {};
   const { results } = await env.DB.prepare(
-    `SELECT modulo, rol FROM perfiles WHERE email = ? AND modulo IN (${FUENTES.map(() => '?').join(', ')})`,
-  ).bind(email, ...FUENTES).all<{ modulo: (typeof FUENTES)[number]; rol: Rol | null }>();
-  const roles: Partial<Record<(typeof FUENTES)[number], Rol>> = {};
+    `SELECT modulo, rol FROM perfiles WHERE email = ? AND modulo IN (${LECTURA.map(() => '?').join(', ')})`,
+  ).bind(email, ...LECTURA).all<{ modulo: (typeof LECTURA)[number]; rol: Rol | null }>();
+  const roles: Partial<Record<(typeof LECTURA)[number], Rol>> = {};
   for (const r of results ?? []) if (r.rol) roles[r.modulo] = r.rol;
   return roles;
 }
@@ -72,7 +74,8 @@ export async function rutasOrdenes(
   if (sub === '/numeros' && req.method === 'GET') {
     const serie = new URL(req.url).searchParams.get('serie');
     if (serie !== 'principal' && serie !== 'B') return json(400, { error: 'serie_invalida' });
-    if (!Object.keys(await rolesDe(req, env)).length) return json(403, { error: 'sin_permiso', detalles: ['No tenés rol en Prensas ni en Lotes.'] });
+    const rolesNumeros = await rolesDe(req, env);
+    if (!FUENTES.some(m => !!rolesNumeros[m])) return json(403, { error: 'sin_permiso', detalles: ['No tenés rol en Prensas ni en Lotes.'] });
     /* Los dos documentos, aunque el rol sea de uno solo: comparten la serie de la
      * carpeta de OneDrive y solo se devuelven números. */
     const numeros = new Set<number>();
@@ -140,6 +143,7 @@ export async function rutasOrdenes(
       const ordenes: ResumenOrden[] = [];
       for (const m of conRol) if (docs.has(m)) ordenes.push(...resumenOrdenes(m, docs.get(m)!));
       ordenes.push(...await resumenOtras(env));
+      if (modulos.vendimia) ordenes.push(...await resumenVendimia(env));
       return ordenes.filter((o) => o.estado === 'pendiente');
     };
 
@@ -176,13 +180,13 @@ export async function rutasOrdenes(
 
   const modulos = await rolesDe(req, env);
   const conRol = FUENTES.filter((m) => modulos[m]);
-  if (!conRol.length) {
-    return json(403, { error: 'sin_permiso', detalles: ['No tenés rol en Prensas ni en Lotes.'] });
+  if (!conRol.length && !modulos.vendimia) {
+    return json(403, { error: 'sin_permiso', detalles: ['No tenés rol en Prensas, Lotes ni Vendimia.'] });
   }
   const ordenes: ResumenOrden[] = [];
-  const [docs, impresas, otras] = await Promise.all([documentos(env, conRol), resumenImpresas(env), resumenOtras(env)]);
+  const [docs, impresas, otras, vendimia] = await Promise.all([documentos(env, conRol), conRol.length ? resumenImpresas(env) : [], conRol.length ? resumenOtras(env) : [], modulos.vendimia ? resumenVendimia(env) : []]);
   for (const m of conRol) if (docs.has(m)) ordenes.push(...resumenOrdenes(m, docs.get(m)!));
-  ordenes.push(...impresas, ...otras);
+  ordenes.push(...impresas, ...otras, ...vendimia);
   ordenes.sort((a, b) => b.fecha.localeCompare(a.fecha) || b.numero.localeCompare(a.numero));
   return json(200, { modulos, ordenes });
 }

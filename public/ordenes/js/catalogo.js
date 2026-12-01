@@ -86,7 +86,7 @@ export function modulosEditablesDe(roles){
 export const puedeEmitirOtras = roles => modulosEditablesDe(roles).length > 0;
 
 // Lo que aparece en Historial sin ser un tipo que se emita desde «Nueva orden».
-const OTROS = { guia: 'Guía de trabajos' };
+const OTROS = { guia: 'Guía de trabajos', 'vendimia-th2':'Corrección TH2', 'vendimia-siembra':'Siembra', 'vendimia-nutrientes':'Nutrientes', 'vendimia-movimiento':'Movimiento de Vendimia', 'vendimia-descube':'Descube', 'vendimia-desvinado':'Desvinado', 'vendimia-agregado':'Agregado de Vendimia' };
 
 export function nombreDeTipo(id){
   if (id === 'traslado') return 'Traslado'; // historial y hojas existentes

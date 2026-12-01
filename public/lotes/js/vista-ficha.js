@@ -75,6 +75,7 @@ function htmlFicha(f){
       <div style="font-family:var(--serif);font-size:28px;font-weight:700;line-height:1">${esc(lote.lote ?? '')}</div>
       ${lote.id_texto ? `<div style="color:var(--muted);font-size:13px;margin:2px 0 6px">${esc(lote.id_texto)}</div>` : ''}
       ${meta ? `<div style="font-size:13px;color:var(--muted)">${meta}</div>` : ''}
+      <a class="btn" href="/integracion/?lote=${encodeURIComponent(String(lote.lote ?? ''))}">Ficha integral</a>
     </div>
     <div style="text-align:right">
       <span class="chip-etapa">${esc(f.etapa ?? '')}</span>
