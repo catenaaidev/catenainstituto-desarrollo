@@ -56,6 +56,7 @@ export function calcularCantidad(dosis: unknown, unidad: unknown, volumen: unkno
   const d = num(dosis), l = num(volumen);
   const conversion: Fila = {'g/hL':[100,'g'], 'g/L':[1,'g'], 'mL/hL':[100,'mL'], 'mL/L':[1,'mL']};
   const u = conversion[String(unidad)];
+  if (unidad === 'g/vasija' && d !== null && d > 0 && l !== null && l > 0) return {cantidad: String(d), unidad: 'g', base_calculo: `${d} g por vasija`, litros_base: l};
   if (d === null || d <= 0 || l === null || l <= 0 || !u) throw new Regla(400, 'Falta una dosis aprobada, unidad válida o litros positivos.');
   const cantidad = Math.round(d * l / u[0] * 1000000) / 1000000;
   if (!Number.isFinite(cantidad) || cantidad <= 0) throw new Regla(400, 'Cantidad inválida.');
@@ -357,23 +358,27 @@ export async function rutasFlujo(req: Request, env: Env, ctx: ExecutionContext, 
         const L = await lote(b.periodo_id), vasija = txt(b.vasija, 80), V = de(L, vasija), c = await criterio(env);
         if (!vasija) throw new Regla(400, 'Indicá la vasija.');
         const ini = V.reg.find(x => x.tipo === 'analisis_inicial');
+        // Excepciones por casos puntuales: solo el técnico, siempre con motivo, y quedan registradas.
+        const motivoExc = (k: string) => { const m = txt(b[k], 1000); if (m && m.length < 10) throw new Regla(400, 'Explicá el motivo de la excepción (al menos 10 caracteres).'); return m; };
+        const excPh = motivoExc('excepcion_ph'), excMerma = motivoExc('excepcion_merma');
+        const excepciones = { ...(excPh ? { ph: { motivo: excPh, autor: yo } } : {}), ...(excMerma ? { merma: { motivo: excMerma, autor: yo } } : {}) };
         if (accion === 'no-requiere' || accion === 'th2') {
           if (!ini) throw new Regla(409, 'Falta el análisis inicial de esta vasija.');
           const di = datosDe(ini);
-          if ((num(di.kg_recibidos) ?? num(di.kg_procesados)) === null || num(di.merma) === null) throw new Regla(409, 'Antes de decidir, revisá los kilos y la merma: faltan en el análisis inicial.');
+          if (((num(di.kg_recibidos) ?? num(di.kg_procesados)) === null || num(di.merma) === null) && !excMerma) throw new Regla(409, 'Antes de decidir, revisá los kilos y la merma: faltan en el análisis inicial. Si es un caso puntual, aprobá la merma por excepción con el motivo.');
           if (b.revisado !== true) throw new Regla(400, 'Confirmá que revisaste kilos, mermas y análisis.');
           if (V.ots.some(o => o.tipo === 'th2') || V.dec.some(d => d.tipo === 'no_requiere_th2')) throw new Regla(409, 'Esta vasija ya tiene la revisión técnica registrada.');
           const ev = evaluarPh(c, L.info.variedad || L.ing.variedad, 'mosto', num(di.ph), di.tipo_vino ? di.tipo_vino === 'Vinos naturales' : !!L.info.natural);
           if (accion === 'no-requiere') {
             if (!txt(b.motivo)) throw new Regla(400, 'Indicá el motivo por el que no requiere corrección.');
             const did = crypto.randomUUID();
-            await env.DB.prepare('INSERT INTO vend_decisiones(id,periodo_id,vasija,tipo,registro_id,criterio_version,resultado,motivo,autor) VALUES(?,?,?,?,?,?,?,?,?)').bind(did, L.ing.periodo_id, vasija, 'no_requiere_th2', ini.id, c?.version ?? null, JSON.stringify(ev), txt(b.motivo, 1000), yo).run();
+            await env.DB.prepare('INSERT INTO vend_decisiones(id,periodo_id,vasija,tipo,registro_id,criterio_version,resultado,motivo,autor) VALUES(?,?,?,?,?,?,?,?,?)').bind(did, L.ing.periodo_id, vasija, 'no_requiere_th2', ini.id, c?.version ?? null, JSON.stringify({ ...ev, excepciones }), txt(b.motivo, 1000), yo).run();
             return { id: did };
           }
           const d = esObj(b.datos) ? b.datos : {}, datos = Object.fromEntries([...RECETA, 'base_calculo'].map(k => [k, txt(d[k], 1000)]));
           datos.producto ||= 'Ácido tartárico (TH2)';
           const f = faltantesReceta(datos); if (f.length || !datos.base_calculo) throw new Regla(400, 'Completá la OT de TH2: ' + [...f, ...(datos.base_calculo ? [] : ['base_calculo'])].join(', ') + '. La cantidad sale de la fórmula o ensayo aprobado, no del pH solo.');
-          const { ot, st } = await crearOT(env, { periodo_id: L.ing.periodo_id, vasija, tipo: 'th2', estado: 'emitida', datos: { ...datos, evaluacion_ph: ev }, autor: yo, aprobada: true });
+          const { ot, st } = await crearOT(env, { periodo_id: L.ing.periodo_id, vasija, tipo: 'th2', estado: 'emitida', datos: { ...datos, evaluacion_ph: ev, ...(Object.keys(excepciones).length ? { excepciones } : {}) }, autor: yo, aprobada: true });
           await env.DB.batch([...st, ...(await encolar(env, ot, yo))]);
           return { id: ot.id, numero: ot.numero };
         }
@@ -384,9 +389,9 @@ export async function rutasFlujo(req: Request, env: Env, ctx: ExecutionContext, 
           if (b.calculo_litros !== undefined && reg && V.reg.some(x => num(datosDe(x).ph) !== null && x.fecha_muestra > reg.fecha_muestra)) falta.push('Usá la medición de pH más reciente.');
           const ph = reg ? num(datosDe(reg).ph) : null;
           const ev = evaluarPh(c, L.info.variedad || L.ing.variedad, 'mosto', ph, ini && datosDe(ini).tipo_vino ? datosDe(ini).tipo_vino === 'Vinos naturales' : !!L.info.natural);
-          if (reg && ev.estado !== 'verde') falta.push(ev.estado === 'rojo' ? `pH fuera de criterio: ${ev.texto}.` : `${ev.texto}.`);
+          if (reg && ev.estado !== 'verde' && !(excPh && ph !== null)) falta.push(ev.estado === 'rojo' ? `pH fuera de criterio: ${ev.texto}.` : `${ev.texto}.`);
           const th2 = V.ots.find(o => o.tipo === 'th2'), noReq = V.dec.find(d => d.tipo === 'no_requiere_th2');
-          if (!th2 && !noReq) { const di = ini ? datosDe(ini) : {}; if (ev.estado !== 'verde' || b.revisado !== true || num(di.kg_recibidos) === null || num(di.merma) === null) falta.push('Confirmá la revisión de kilos, merma y análisis inicial antes de liberar la siembra.'); }
+          if (!th2 && !noReq) { const di = ini ? datosDe(ini) : {}; if ((ev.estado !== 'verde' && !excPh) || b.revisado !== true || (((num(di.kg_recibidos) ?? num(di.kg_procesados)) === null || num(di.merma) === null) && !excMerma)) falta.push('Confirmá la revisión de kilos, merma y análisis inicial antes de liberar la siembra.'); }
           if (th2 && th2.estado !== 'ejecutada') falta.push(`La OT de TH2 ${th2.numero} todavía no está ejecutada por completo.`);
           if (th2 && th2.estado === 'ejecutada' && reg && reg.fecha_muestra <= th2.ejecucion?.fecha_real) falta.push('Usá un análisis tomado después de ejecutar la corrección.');
           if (V.ots.some(o => o.tipo === 'siembra')) falta.push('Esta vasija ya tiene OT de siembra.');
@@ -401,10 +406,10 @@ export async function rutasFlujo(req: Request, env: Env, ctx: ExecutionContext, 
           if (b.calculo_litros !== undefined && rn.producto && rn.dosis) Object.assign(rn, calcularCantidad(rn.dosis, rn.unidad_dosis, b.calculo_litros));
           if (b.calculo_litros !== undefined) { rn.demora_horas = 0; rn.litros_base = receta.litros_base; rn.adicionales = calcularAdicionales(b.adicionales_nutrientes, b.calculo_litros); }
           const nOk = faltantesReceta(rn).length === 0;
-          const s = await crearOT(env, { periodo_id: L.ing.periodo_id, vasija, tipo: 'siembra', estado: 'emitida', datos: { ...receta, confirmacion_ph: { registro_id: reg!.id, fecha: reg!.fecha_muestra, ph, ...ev } }, autor: yo, aprobada: true });
+          const s = await crearOT(env, { periodo_id: L.ing.periodo_id, vasija, tipo: 'siembra', estado: 'emitida', datos: { ...receta, confirmacion_ph: { registro_id: reg!.id, fecha: reg!.fecha_muestra, ph, ...ev }, ...(Object.keys(excepciones).length ? { excepciones } : {}) }, autor: yo, aprobada: true });
           const n = await crearOT(env, { periodo_id: L.ing.periodo_id, vasija, tipo: 'nutrientes', estado: nOk ? 'aprobada' : 'borrador', datos: rn, autor: yo, aprobada: nOk, origen_id: s.ot.id });
           await env.DB.batch([
-            env.DB.prepare('INSERT INTO vend_decisiones(id,periodo_id,vasija,tipo,registro_id,criterio_version,resultado,autor) VALUES(?,?,?,?,?,?,?,?)').bind(did, L.ing.periodo_id, vasija, 'confirmar_ph', reg!.id, c?.version ?? null, JSON.stringify(ev), yo),
+            env.DB.prepare('INSERT INTO vend_decisiones(id,periodo_id,vasija,tipo,registro_id,criterio_version,resultado,motivo,autor) VALUES(?,?,?,?,?,?,?,?,?)').bind(did, L.ing.periodo_id, vasija, 'confirmar_ph', reg!.id, c?.version ?? null, JSON.stringify({ ...ev, excepciones }), [excPh && 'Excepción de pH: ' + excPh, excMerma && 'Merma aprobada por excepción: ' + excMerma].filter(Boolean).join(' · '), yo),
             ...s.st, ...n.st, ...(await encolar(env, s.ot, yo)),
           ]);
           return { siembra: s.ot.numero, siembra_id: s.ot.id, nutrientes: n.ot.numero, nutrientes_estado: n.ot.estado };

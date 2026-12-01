@@ -114,6 +114,24 @@ describe('Recorrido completo por lote y vasija', () => {
   });
 
   const nuevo = async (n: string) => { pid = (await pedir('/precargas', { lote: aa + n, campos: { variedad: 'Malbec' }, nuevo: true })).body.periodo_id; await reg('T 12', 'analisis_inicial', hace(8), { kg_recibidos: 1000, merma: 20, ph: 3.6 }); };
+  it('excepción de pH y de merma: solo con motivo, y quedan registradas; Nutristar por vasija', async () => {
+    pid = (await pedir('/precargas', { lote: aa + '507', campos: { variedad: 'Malbec' }, nuevo: true })).body.periodo_id;
+    expect((await reg('Esfera 164', 'analisis_inicial', hace(6), { kg_recibidos: 1200, brix: 25, ph: 3.9, at: 5 })).status).toBe(200);
+    const v = await vas('Esfera 164');
+    const base = { op: op(), periodo_id: pid, vasija: 'Esfera 164', registro_id: v.ph_registro, revisado: true, receta, calculo_litros: 2000,
+      receta_nutrientes: { producto: 'Nutristar org', dosis: '130', unidad_dosis: 'g/vasija', instrucciones: 'B005', responsable: 'Bodega' } };
+    let c = await pedir('/tecnico/confirmar-ph', base);
+    expect(c.status).toBe(409);
+    expect(c.body.falta.join(' ')).toMatch(/fuera de criterio/);
+    expect((await pedir('/tecnico/confirmar-ph', { ...base, op: op(), excepcion_ph: 'corto' })).status).toBe(400);
+    c = await pedir('/tecnico/confirmar-ph', { ...base, op: op(), excepcion_ph: 'Vino de ensayo, decisión enológica', excepcion_merma: 'Merma no medida, carga directa' });
+    expect(c.status).toBe(200);
+    const ots = (await lote()).ots.filter((o: any) => o.vasija === 'Esfera 164');
+    const s = ots.find((o: any) => o.tipo === 'siembra'), n = ots.find((o: any) => o.tipo === 'nutrientes');
+    expect(JSON.stringify(s.datos)).toContain('Vino de ensayo');
+    expect(n.datos).toMatchObject({ cantidad: '130', unidad: 'g' });
+  });
+
   it('las vasijas no se mezclan y el fin FA es estricto; descube solo tras validación técnica', async () => {
     await nuevo('502');
     await reg('T13', 'analisis_inicial', hace(6), { kg_recibidos: 500, merma: 10, ph: 3.5 });
