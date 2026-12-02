@@ -15,3 +15,40 @@
 .v7-verde{color:#1b7a3a;font-weight:600}
 .v7-rojo{color:#b3261e;font-weight:600}
 .v7-gris{color:#777}
+
+/* Orden de molienda: destinos como tarjetas, camiones adentro */
+.om-dialog{max-width:none;width:min(1180px,calc(100vw - 24px));max-height:calc(100dvh - 24px);padding:0;border:0;border-radius:18px;box-shadow:0 24px 60px #0f172a40;background:var(--bg,#f7f7f5)}
+.om-dialog form{display:flex;flex-direction:column;gap:14px;padding:20px 22px 0}
+.om-head{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}.om-head h2{margin:0 0 2px}.om-head p{margin:0}
+.om-cerrar{border:0;background:transparent;font-size:20px;line-height:1;cursor:pointer;color:var(--muted,#667085);padding:6px;border-radius:8px}.om-cerrar:hover{background:var(--panel2,#eef0f3)}
+.om-destinos{display:flex;flex-direction:column;gap:14px}
+.om-tacho{border-left:4px solid var(--accent,#8d1c43)}
+.om-tacho-cab{display:flex;align-items:flex-end;gap:14px;flex-wrap:wrap;margin-bottom:10px}
+.om-lote-n{font-weight:700;color:var(--accent,#8d1c43);background:var(--accent-tinte,#f6e8ee);border-radius:999px;padding:6px 12px;font-size:13px;align-self:center}
+.om-destino{min-width:200px;flex:0 1 260px}.om-destino input{font-weight:600;font-size:15px}
+.om-cuenta{color:var(--muted,#667085);font-size:13px;align-self:center}
+.om-camiones{display:flex;flex-direction:column;gap:10px}
+.om-camion{position:relative;background:var(--panel2,#f8fafc);border:1px solid var(--line,#e4e7ec);border-radius:12px;padding:12px 44px 10px 12px}
+.om-camion-fila{display:grid;grid-template-columns:minmax(120px,1fr) minmax(140px,1.4fr) minmax(150px,1.4fr) auto minmax(100px,.8fr) auto;gap:10px;align-items:end}
+.om-estrujado{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:500;color:#344054}
+.om-estrujado .v7-seg button{min-height:38px;padding:0 14px}
+.om-ok,.om-check{display:inline-flex;align-items:center;gap:7px;font-weight:600;font-size:13px;padding:8px 12px;border:1px solid var(--line,#e4e7ec);border-radius:999px;background:#fff;cursor:pointer;min-height:38px;box-sizing:border-box}
+.om-ok input,.om-check input{width:18px;height:18px;accent-color:var(--ok,#1b7a3a);margin:0}
+.om-ok:has(input:checked){border-color:var(--ok,#1b7a3a);background:var(--ok-tinte,#e7f5ec);color:var(--ok,#1b7a3a)}
+.om-mas{margin-top:8px}.om-mas summary{cursor:pointer;color:var(--muted,#667085);font-size:13px;width:max-content}.om-mas .v7-campos{margin-top:8px}
+.om-quitar{position:absolute;top:8px;right:8px;width:30px;height:30px;border:0;border-radius:8px;background:transparent;color:var(--muted,#667085);cursor:pointer;font-size:14px}.om-quitar:hover{background:#fdecea;color:#b3261e}
+.om-tacho-pie{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:10px}
+.om-quitar-dest{border-color:transparent;color:var(--muted,#667085)}
+.om-nuevo-dest{align-self:flex-start;border-style:dashed}
+.om-error{color:#b3261e;margin:0;min-height:0}.om-error:empty{display:none}
+.om-resultados{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.om-resultados:empty{display:none}.om-res-tit{margin:0;font-weight:600}
+.om-pie{position:sticky;bottom:0;display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 0 16px;background:linear-gradient(transparent,var(--bg,#f7f7f5) 30%);margin-top:auto}
+.om-resumen{margin-right:auto;font-weight:600;color:#344054}
+.om-lista{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,240px),1fr));gap:12px;margin:8px 0 18px}
+.om-orden{display:flex;flex-direction:column;align-items:flex-start;gap:4px;text-align:left;background:#fff;border:1px solid var(--line,#e4e7ec);border-radius:14px;padding:14px 16px;cursor:pointer;font:inherit;color:inherit;box-shadow:var(--sh-xs)}
+.om-orden:hover{border-color:var(--accent,#8d1c43)}.om-orden strong{font-size:16px}
+.om-estado{font-size:12px;font-weight:600;border-radius:999px;padding:3px 10px;margin-top:4px}.om-estado.ok{background:var(--ok-tinte,#e7f5ec);color:var(--ok,#1b7a3a)}.om-estado.pend{background:var(--warn-tinte,#fff4e5);color:var(--warn,#9a5b00)}
+@media(max-width:900px){.om-camion-fila{grid-template-columns:1fr 1fr}.om-dialog form{padding:16px 14px 0}}
+@media(max-width:520px){.om-camion-fila{grid-template-columns:1fr}}
+.om-camion-fila>.om-ok{flex-direction:row;justify-self:start;align-self:end;width:auto;height:auto}
+.om-check{flex-direction:row;align-self:end;justify-self:start;width:auto}

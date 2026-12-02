@@ -4,8 +4,10 @@ import { esquema } from './esquema';
 import { rutasLibros } from './libros';
 import { rutasV6 } from './v6';
 import { rutasFlujo } from './flujo';
+import { rutasMolienda } from './molienda';
 
 export async function rutasVendimia(req: Request, env: Env, ctx: ExecutionContext, sub: string): Promise<Response> {
+  const mo = await rutasMolienda(req, env, ctx, sub); if (mo) return mo;
   const fl = await rutasFlujo(req, env, ctx, sub); if (fl) return fl;
   const v6 = await rutasV6(req, env, ctx, sub); if (v6) return v6;
   if (sub === '/ingresos' || sub.startsWith('/ingresos/') || sub === '/plantillas' || sub === '/periodos' || sub.startsWith('/periodos/') || sub.startsWith('/libros/')) return rutasLibros(req,env,ctx,sub);

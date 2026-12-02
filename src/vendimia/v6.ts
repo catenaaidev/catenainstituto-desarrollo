@@ -76,7 +76,7 @@ function camposDe(b: Record<string, unknown>) {
   return out;
 }
 
-function copias(env: Env, pid: string, autor: string) {
+export function copiasDe(env: Env, pid: string, autor: string) {
   const s: D1PreparedStatement[] = [];
   const una = (plantilla: string, nombre: string) => { const id = crypto.randomUUID(); s.push(
     env.DB.prepare('INSERT INTO vend_libros(id,periodo_id,plantilla_id,nombre,autor) VALUES(?,?,?,?,?)').bind(id, pid, plantilla, nombre, autor),
@@ -158,7 +158,7 @@ export async function rutasV6(req: Request, env: Env, ctx: ExecutionContext, sub
             env.DB.prepare("INSERT INTO vend_ingresos(periodo_id,lote,nombre_lote,variedad,vasija,recepcion,estado,autor,informacion_id) VALUES(?,?,?,?,'','','borrador',?,?)").bind(periodo, lote, nombre, campos.variedad, autor, JSON.stringify(info)),
             env.DB.prepare('INSERT INTO vend_numeros(lote,periodo_id,autor) VALUES(?,?,?)').bind(lote, periodo, autor),
             env.DB.prepare("INSERT INTO vend_etapas(periodo_id,etapa,estado,autor) VALUES(?,'precarga','en_curso',?)").bind(periodo, autor),
-            ...copias(env, periodo, autor),
+            ...copiasDe(env, periodo, autor),
           ]);
         } catch (e) {
           if (/UNIQUE/i.test(String(e))) return r(409, { error: `Otra persona acaba de tomar el número ${lote}.`, siguiente: await siguienteNumero(env, 2000 + Number(lote.slice(0, 2))) });
