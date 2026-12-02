@@ -67,10 +67,13 @@ export function iniciarOrdenesMolienda({ api, escribe, aviso, hoy, confirmar, ab
     const card = e('section', null, 'v7-card om-tacho');
     const cab = e('header', null, 'om-tacho-cab');
     const etiqueta = e('span', '', 'om-lote-n');
+    const loteIni = camiones.map(d => d.lote).find(Boolean) || '';
+    const lote = campo('N.º de lote (AANNN)', 'lote_destino', loteIni, { maxLength: 5, inputMode: 'numeric', pattern: '\\d{5}', title: 'Año (2) + correlativo (3). Ej.: 26001' });
+    lote.classList.add('om-lote-campo');
     const dest = campo('Destino (tacho / vasija)', 'destino', nombre, { maxLength: 80, placeholder: 'T 205', required: true });
     dest.classList.add('om-destino');
     const cuenta = e('span', '', 'om-cuenta');
-    cab.append(etiqueta, dest, cuenta);
+    cab.append(etiqueta, lote, dest, cuenta);
     const cont = e('div', null, 'om-camiones');
     card.append(cab, cont);
     for (const d of camiones) camion(cont, d);
@@ -85,15 +88,46 @@ export function iniciarOrdenesMolienda({ api, escribe, aviso, hoy, confirmar, ab
         card.remove(); numerar(); cambio();
       }, 'ci-btn chico om-quitar-dest'));
       card.append(pie);
-    } else dest.querySelector('input').disabled = true;
+    } else { dest.querySelector('input').disabled = true; lote.querySelector('input').disabled = true; }
     destinos.append(card); numerar(); return card;
   }
 
+  // Las mismas sugerencias del maestro de Lotes que usa la precarga.
+  let maestroCargado = false;
+  async function cargarMaestro() {
+    if (maestroCargado) return;
+    try {
+      const m = await api('/identificacion');
+      for (const [k, vals] of Object.entries(m.catalogos || {})) {
+        const d = document.getElementById('maestro-' + k);
+        if (d && !d.children.length) d.replaceChildren(...vals.map(v => { const o = e('option'); o.value = v; return o; }));
+      }
+      maestroCargado = true;
+    } catch {}
+  }
+  // Sugerencia: el próximo correlativo libre del año, para los destinos sin lote escrito.
+  let sugerido = null;
+  async function sugerir() {
+    if (!editable()) return;
+    try {
+      const anio = Number(form.elements.campania.value) || Number(hoy().slice(0, 4));
+      const { lote } = await api('/siguiente?anio=' + anio);
+      sugerido = /^\d{5}$/.test(lote) ? lote : null; numerar();
+    } catch { sugerido = null; }
+  }
   function numerar() {
     const cards = [...destinos.children];
+    let prox = sugerido ? Number(sugerido.slice(2)) : null;
+    const usados = new Set(cards.map(c => c.querySelector('[name=lote_destino]').value.trim()).filter(Boolean));
+    for (const c of cards) {
+      const i = c.querySelector('[name=lote_destino]');
+      if (i.value.trim() || prox === null) { i.placeholder = ''; continue; }
+      while (usados.has(sugerido.slice(0, 2) + String(prox).padStart(3, '0'))) prox++;
+      i.placeholder = sugerido.slice(0, 2) + String(prox).padStart(3, '0'); prox++;
+    }
     cards.forEach((c, i) => {
       const n = c.querySelector('.om-camiones').children.length;
-      c.querySelector('.om-lote-n').textContent = 'Lote ' + (i + 1);
+      c.querySelector('.om-lote-n').textContent = 'Destino ' + (i + 1);
       c.querySelector('.om-cuenta').textContent = n + (n === 1 ? ' camión' : ' camiones');
     });
     const camiones = cards.reduce((s, c) => s + c.querySelector('.om-camiones').children.length, 0);
@@ -102,8 +136,8 @@ export function iniciarOrdenesMolienda({ api, escribe, aviso, hoy, confirmar, ab
   function cambio() { sucia = true; generar.disabled = true; }
 
   const leer = () => [...destinos.children].flatMap(card => {
-    const dest = card.querySelector('[name=destino]').value.trim();
-    return [...card.querySelectorAll('.om-camion')].map(c => ({ id: c.dataset.id, destino: dest,
+    const dest = card.querySelector('[name=destino]').value.trim(), lote = card.querySelector('[name=lote_destino]').value.trim();
+    return [...card.querySelectorAll('.om-camion')].map(c => ({ id: c.dataset.id, destino: dest, lote,
       ...Object.fromEntries([...c.querySelectorAll('[name]')].map(x => [x.name, x.type === 'checkbox' ? x.checked : x.value.trim()])) }));
   }).filter(d => ['camion', 'parcela', 'bins_descobajado', 'so2', 'pesada', 'kg', 'bins_racimo', 'observaciones', 'estrujado'].some(k => d[k]));
 
@@ -111,13 +145,14 @@ export function iniciarOrdenesMolienda({ api, escribe, aviso, hoy, confirmar, ab
     actual = x; sucia = false; form.reset(); error.textContent = '';
     const f = form.elements;
     f.numero.value = x?.numero ?? ''; f.campania.value = x?.campania ?? hoy().slice(0, 4);
-    for (const k of ['fecha', 'turno', 'variedad', 'id_texto']) f[k].value = x?.[k] ?? (k === 'fecha' ? hoy() : '');
+    for (const k of ['variedad','distrito','proyecto','vinedo','ct','clon','id_texto','organico_convencional','origen']) f[k].value = x?.[k] ?? '';
+    cargarMaestro();
     form.querySelectorAll('.om-cab input, .om-cab select').forEach(i => { i.disabled = !editable(); });
     destinos.replaceChildren();
     const { grupos } = agrupar(x?.descargas ?? []);
     for (const g of grupos) destino(g.destino, g.descargas);
     if (!grupos.length && editable()) destino();
-    numerar();
+    numerar(); sugerir();
     resultados.replaceChildren();
     if (x?.lotes?.length) {
       resultados.append(e('p', 'Lotes generados:', 'om-res-tit'));
@@ -139,7 +174,7 @@ export function iniciarOrdenesMolienda({ api, escribe, aviso, hoy, confirmar, ab
       for (const o of ordenes) {
         const n = (o.descargas || []).length, l = (o.lotes || []).length, dest = agrupar(o.descargas || []).grupos.length;
         const card = boton('', async () => { try { abrir(await api('/ordenes-molienda/' + o.id)); } catch (err) { aviso(err.message, true); } }, 'om-orden');
-        card.append(e('strong', 'OM ' + o.numero), e('span', [o.variedad, o.fecha].filter(Boolean).join(' · ') || String(o.campania), 'muted'),
+        card.append(e('strong', 'OM ' + o.numero), e('span', [o.variedad, o.vinedo, o.id_texto].filter(Boolean).join(' · ') || String(o.campania), 'muted'),
           e('span', `${n} ${n === 1 ? 'camión' : 'camiones'} · ${dest} ${dest === 1 ? 'destino' : 'destinos'}`),
           e('span', l ? `✓ ${l} ${l === 1 ? 'lote generado' : 'lotes generados'}` : 'Falta confirmar la distribución', l ? 'om-estado ok' : 'om-estado pend'));
         lista.append(card);
@@ -156,25 +191,26 @@ export function iniciarOrdenesMolienda({ api, escribe, aviso, hoy, confirmar, ab
     try {
       const f = form.elements;
       const g = await api('/ordenes-molienda' + (actual?.id ? '/' + actual.id : ''), {
-        numero: f.numero.value.trim(), campania: Number(f.campania.value), fecha: f.fecha.value, turno: f.turno.value,
-        variedad: f.variedad.value.trim(), id_texto: f.id_texto.value.trim(), descargas: leer(), ...(actual?.id ? { version: actual.version } : {}) });
+        numero: f.numero.value.trim(), campania: Number(f.campania.value),
+        ...Object.fromEntries(['variedad','distrito','proyecto','vinedo','ct','clon','id_texto','organico_convencional','origen'].map(k => [k, f[k].value.trim()])), descargas: leer(), ...(actual?.id ? { version: actual.version } : {}) });
       abrir(await api('/ordenes-molienda/' + g.id), true);
       aviso('Orden guardada. Cuando esté completa, tocá “Confirmar y generar lotes”.');
       await cargar();
     } catch (err) { error.textContent = err.message; }
     finally { guardando = guardar.disabled = false; }
   };
-  form.addEventListener('input', cambio);
+  form.addEventListener('input', ev => { cambio(); if (ev.target.name === 'lote_destino' || ev.target.name === 'campania') { if (ev.target.name === 'campania') sugerir(); else numerar(); } });
   generar.onclick = async () => {
     if (guardando || !editable() || !actual?.id) return;
     if (sucia) { error.textContent = 'Guardá los cambios antes de generar los lotes.'; return; }
     const { grupos } = agrupar(actual.descargas || []);
-    if (!await confirmar({ titulo: 'Confirmar distribución', texto: `Se generan ${grupos.length} ${grupos.length === 1 ? 'lote' : 'lotes'}, uno por destino: ${grupos.map(g => g.destino).join(', ')}. Después la orden queda cerrada.`, si: 'Generar lotes', no: 'Volver' })) return;
+    if (!await confirmar({ titulo: 'Confirmar distribución', texto: `Se generan ${grupos.length} ${grupos.length === 1 ? 'lote' : 'lotes'}: ${grupos.map(g => (g.descargas.find(d => d.lote)?.lote || 'próximo libre') + ' → ' + g.destino).join(', ')}. Después la orden queda cerrada.`, si: 'Generar lotes', no: 'Volver' })) return;
     guardando = generar.disabled = guardar.disabled = true;
     try {
-      abrir(await api('/ordenes-molienda/' + actual.id + '/generar-lotes', { version: actual.version }), true);
+      const res = await api('/ordenes-molienda/' + actual.id + '/generar-lotes', { version: actual.version });
+      abrir(res, true);
       await cargar();
-      aviso('Lotes generados: el seguimiento de análisis sigue lote por lote.');
+      aviso(res.avisos?.length ? res.avisos.join(' ') : 'Lotes generados y dados de alta en Lotes: el seguimiento de análisis sigue lote por lote.', !!res.avisos?.length);
     } catch (err) { error.textContent = err.message; }
     finally { guardando = generar.disabled = guardar.disabled = false; }
   };

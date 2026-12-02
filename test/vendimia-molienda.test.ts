@@ -33,7 +33,7 @@ describe('orden de molienda', () => {
       { camion: 'CD456', destino: '', parcela: 'CS NI I Ct. 1', bins_descobajado: '1 TINA', estrujado: 'NO' },
       { camion: 'EF789', destino: 'T 207', parcela: 'CS NI I Ct. 2', bins_descobajado: '1 TINA', estrujado: 'SI' },
     ];
-    const c = await pedir('/ordenes-molienda', { numero: '0123', campania: 2026, variedad: 'Malbec', descargas });
+    const c = await pedir('/ordenes-molienda', { numero: '0123', campania: 2026, variedad: 'Malbec', vinedo: 'Gualtallary', organico_convencional: 'Convencional', descargas });
     expect(c.status).toBe(201);
     expect((await pedir('/ordenes-molienda', { numero: '0123', campania: 2026, descargas })).status).toBe(409);
     expect((await pedir('/ordenes-molienda/' + c.body.id + '/generar-lotes', { version: 99 })).status).toBe(409);
@@ -49,5 +49,28 @@ describe('orden de molienda', () => {
     const ing = await env.DB.prepare('SELECT * FROM vend_ingresos WHERE periodo_id=?').bind(g.body.lotes[0].periodo_id).first<any>();
     expect(ing.vasija).toBe('T 205');
     expect(JSON.parse(ing.informacion_id).orden_molienda.numero).toBe('0123');
+    // igual que Confirmar precarga: dado de alta en Lotes con la Información ID de la orden
+    expect(JSON.parse(ing.informacion_id).precarga.confirmada).toBe(true);
+    const doc = JSON.parse((await env.DB.prepare("SELECT json FROM documento WHERE modulo='lotes'").first<any>()).json);
+    expect(doc.lotes.find((l: any) => String(l.lote) === g.body.lotes[0].lote)).toMatchObject({ variedad: 'Malbec', vinedo: 'Gualtallary' });
+  });
+});
+
+describe('números de lote elegidos por la persona', () => {
+  it('respeta AANNN de la campaña, no repite ni pisa lotes existentes, y el vacío toma el próximo libre', async () => {
+    const d = (destino: string, lote: string) => ({ camion: 'X', destino, lote });
+    expect((await pedir('/ordenes-molienda', { numero: 'L1', campania: 2026, descargas: [d('T 1', '25010')] })).body.error).toMatch(/campaña 2026/);
+    expect((await pedir('/ordenes-molienda', { numero: 'L1', campania: 2026, descargas: [d('T 1', '26000')] })).body.error).toMatch(/001/);
+    const c = await pedir('/ordenes-molienda', { numero: 'L2', campania: 2026, descargas: [d('T 1', '26740'), d('T 2', ''), d('T 3', '26740')] });
+    expect(c.status).toBe(201);
+    expect((await pedir('/ordenes-molienda/' + c.body.id + '/generar-lotes', { version: 1 })).body.error).toMatch(/repetido/);
+    const c2 = await pedir('/ordenes-molienda', { numero: 'L3', campania: 2026, descargas: [d('T 1', '26740'), d('T 2', '')] });
+    const g = await pedir('/ordenes-molienda/' + c2.body.id + '/generar-lotes', { version: 1 });
+    expect(g.status).toBe(200);
+    expect(g.body.lotes[0].lote).toBe('26740');
+    expect(g.body.lotes[1].lote).toMatch(/^26\d{3}$/);
+    expect(g.body.lotes[1].lote).not.toBe('26740');
+    const c3 = await pedir('/ordenes-molienda', { numero: 'L4', campania: 2026, descargas: [d('T 9', '26740')] });
+    expect((await pedir('/ordenes-molienda/' + c3.body.id + '/generar-lotes', { version: 1 })).body.error).toMatch(/ya existe/);
   });
 });

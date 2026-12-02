@@ -6,7 +6,7 @@
 import { identidad, puedeLeer, puedeEscribir } from '../auth';
 import { json } from '../respuestas';
 import { ahoraBodega } from '../prensas/validacion';
-import { siguienteNumero, copiasDe, hoyBodega, normVasija } from './v6';
+import { siguienteNumero, copiasDe, hoyBodega, normVasija, leerLotes, escribirEnLotes, CAMPOS_ID } from './v6';
 
 type Fila = Record<string, unknown>;
 const r = (s: number, d: unknown) => { const x = json(s, d); x.headers.set('Cache-Control', 'private, no-store'); return x; };
@@ -15,8 +15,9 @@ const txt = (v: unknown, max = 160) => (typeof v === 'string' || typeof v === 'n
 const parse = (s: unknown, d: unknown) => { try { return JSON.parse(String(s)); } catch { return d; } };
 
 /** Columnas de una descarga (las mismas del Excel de la OT de molienda). */
-export const CAMPOS_DESCARGA = ['camion', 'destino', 'parcela', 'pesada', 'kg', 'bins_racimo', 'bins_descobajado', 'estrujado', 'so2', 'observaciones'] as const;
-export const CAMPOS_ORDEN = ['fecha', 'turno', 'variedad', 'id_texto', 'emitio', 'recibio'] as const;
+export const CAMPOS_DESCARGA = ['camion', 'destino', 'lote', 'parcela', 'pesada', 'kg', 'bins_racimo', 'bins_descobajado', 'estrujado', 'so2', 'observaciones'] as const;
+export const CAMPOS_ORDEN = CAMPOS_ID.filter(k => k !== 'lote_sistema');
+const OPCIONES: Record<string, string[]> = { organico_convencional: ['Orgánico', 'Convencional'], origen: ['Uva', 'Vino'] };
 
 export function limpiarDescargas(v: unknown): Fila[] {
   if (!Array.isArray(v)) return [];
@@ -25,6 +26,17 @@ export function limpiarDescargas(v: unknown): Fila[] {
     ...Object.fromEntries(CAMPOS_DESCARGA.map(k => [k, txt(d[k], k === 'observaciones' ? 500 : 80)])),
     so2_adicional: d.so2_adicional === true, ok: d.ok === true,
   })).filter(d => CAMPOS_DESCARGA.some(k => d[k as keyof typeof d]));
+}
+
+/** El número de lote que eligió la persona para un destino (el primero que aparezca en sus descargas). */
+export const loteDeGrupo = (g: { descargas: Fila[] }) => g.descargas.map(d => txt(d.lote, 20)).find(Boolean) ?? '';
+
+/** AANNN: año de la campaña + correlativo (001 a 999). Devuelve el error o ''. */
+export function errorLote(lote: string, campania: number): string {
+  if (!/^\d{5}$/.test(lote)) return `El lote ${lote} tiene que tener cinco dígitos: año (2) + correlativo (3). Ej.: ${String(campania).slice(-2)}001.`;
+  if (lote.slice(0, 2) !== String(campania).slice(-2)) return `El lote ${lote} no es de la campaña ${campania}: tiene que empezar con ${String(campania).slice(-2)}.`;
+  if (lote.endsWith('000')) return `El lote ${lote}: el correlativo empieza en 001.`;
+  return '';
 }
 
 /**
@@ -85,19 +97,31 @@ export async function rutasMolienda(req: Request, env: Env, ctx: ExecutionContex
       if (!grupos.length) return r(400, { error: 'Cargá al menos una descarga con su destino.' });
       const anio = Number(o.campania) || Number(hoyBodega(env).slice(0, 4));
       for (let intento = 0; intento < 3; intento++) {
-        let n = Number((await siguienteNumero(env, anio)).slice(2));
+        // Los lotes los escribe la persona (AANNN); el que queda vacío toma el próximo libre.
+        const doc = await leerLotes(env);
+        const elegidos = grupos.map(loteDeGrupo);
+        for (const [i, l] of elegidos.entries()) {
+          if (!l) continue;
+          const err = errorLote(l, anio); if (err) return r(400, { error: err });
+          if (elegidos.indexOf(l) !== i) return r(400, { error: `El lote ${l} está repetido en dos destinos de esta orden.` });
+          if ((doc.lotes ?? []).some(x => txt(x.lote, 20) === l) || await env.DB.prepare('SELECT 1 FROM vend_numeros WHERE lote=? UNION SELECT 1 FROM vend_ingresos WHERE lote=?').bind(l, l).first())
+            return r(409, { error: `El lote ${l} ya existe. Elegí otro número o dejalo vacío para usar el próximo libre.` });
+        }
+        let n = Number((await siguienteNumero(env, anio, doc)).slice(2));
         const aa = String(anio).slice(-2), st: D1PreparedStatement[] = [], lotes: Fila[] = [];
-        for (const g of grupos) {
-          if (n > 999) return r(409, { error: `Se agotaron los correlativos de ${anio}.` });
-          const lote = aa + String(n++).padStart(3, '0'), periodo = crypto.randomUUID();
+        for (const [gi, g] of grupos.entries()) {
+          let lote = elegidos[gi];
+          if (!lote) { while (elegidos.includes(aa + String(n).padStart(3, '0'))) n++; if (n > 999) return r(409, { error: `Se agotaron los correlativos de ${anio}.` }); lote = aa + String(n++).padStart(3, '0'); }
+          const periodo = crypto.randomUUID();
           const nombre = [txt(o.id_texto) || txt(o.variedad) || 'Lote ' + lote, g.destino].join(' · ');
-          const info = { variedad: txt(o.variedad), id_texto: txt(o.id_texto), precarga: { confirmada: false, creada: ahoraBodega(env.TZ_BODEGA) },
+          const campos = Object.fromEntries(CAMPOS_ORDEN.map(k => [k, txt(o[k])]));
+          const info = { ...campos, precarga: { confirmada: false, creada: ahoraBodega(env.TZ_BODEGA) },
             orden_molienda: { id: o.id, numero: o.numero },
-            recepcion_detalle: { ot: o.numero, turno: txt(o.turno), destinos: [{ vasija: g.destino }], descargas: g.descargas } };
+            recepcion_detalle: { ot: o.numero, destinos: [{ vasija: g.destino }], descargas: g.descargas } };
           st.push(
             env.DB.prepare('INSERT INTO vend_periodos(id,nombre,anio,desde,autor) VALUES(?,?,?,?,?)').bind(periodo, `Lote ${lote} · ${periodo.slice(0, 8)}`, anio, hoyBodega(env), autor),
             env.DB.prepare("INSERT INTO vend_ingresos(periodo_id,lote,nombre_lote,variedad,vasija,recepcion,estado,autor,informacion_id) VALUES(?,?,?,?,?,?,'borrador',?,?)")
-              .bind(periodo, lote, nombre, txt(o.variedad), g.destino, txt(o.fecha) || hoyBodega(env), autor, JSON.stringify(info)),
+              .bind(periodo, lote, nombre, txt(o.variedad), g.destino, hoyBodega(env), autor, JSON.stringify(info)),
             env.DB.prepare('INSERT INTO vend_numeros(lote,periodo_id,autor) VALUES(?,?,?)').bind(lote, periodo, autor),
             env.DB.prepare("INSERT INTO vend_etapas(periodo_id,etapa,estado,autor) VALUES(?,'precarga','en_curso',?)").bind(periodo, autor),
             ...copiasDe(env, periodo, autor),
@@ -109,8 +133,26 @@ export async function rutasMolienda(req: Request, env: Env, ctx: ExecutionContex
           .bind(JSON.stringify(lotes), oid, f.version));
         try { await env.DB.batch(st); }
         catch (e) { if (/UNIQUE/i.test(String(e))) continue; throw e; }
+        // Igual que "Confirmar precarga": cada lote se da de alta en Lotes con la
+        // Información ID de la orden (si la persona puede escribir en Lotes).
+        const lid = await identidad(req, env, ctx, 'lotes');
+        const campos = Object.fromEntries(CAMPOS_ORDEN.map(k => [k, txt(o[k])])) as Record<string, string>;
+        const avisos: string[] = [];
+        if (!puedeEscribir(lid)) avisos.push('Los lotes quedaron precargados en Vendimia; para darlos de alta en Lotes hace falta permiso de edición en Lotes.');
+        else for (const l of lotes) {
+          try {
+            await escribirEnLotes(env, lid!, String(l.lote), campos);
+            const ing = await env.DB.prepare('SELECT informacion_id FROM vend_ingresos WHERE periodo_id=?').bind(l.periodo_id).first<{ informacion_id: string }>();
+            const info = parse(ing?.informacion_id, {});
+            info.precarga = { ...info.precarga, confirmada: true, confirmo: autor, fecha: ahoraBodega(env.TZ_BODEGA) };
+            await env.DB.batch([
+              env.DB.prepare("UPDATE vend_ingresos SET informacion_id=?, estado='en_proceso', version=version+1, actualizado=datetime('now') WHERE periodo_id=?").bind(JSON.stringify(info), l.periodo_id),
+              env.DB.prepare("INSERT INTO vend_etapas(periodo_id,etapa,estado,autor) VALUES(?,'precarga','hecha',?) ON CONFLICT(periodo_id,etapa) DO UPDATE SET estado='hecha',autor=excluded.autor,fecha=datetime('now')").bind(l.periodo_id, autor),
+            ]);
+          } catch (e) { console.error('alta en lotes', e); avisos.push(`El lote ${l.lote} quedó precargado pero no se pudo dar de alta en Lotes: confirmalo desde su ficha.`); }
+        }
         const nuevo = await env.DB.prepare('SELECT * FROM vend_ordenes_molienda WHERE id=?').bind(oid).first<Fila>();
-        return r(200, salida(nuevo!));
+        return r(200, { ...salida(nuevo!), avisos });
       }
       return r(409, { error: 'Otra persona tomó números de lote al mismo tiempo. Reintentá.' });
     }
@@ -119,9 +161,11 @@ export async function rutasMolienda(req: Request, env: Env, ctx: ExecutionContex
     const numero = txt(b.numero, 30), campania = Number(b.campania);
     if (!numero) return r(400, { error: 'Indicá el número de orden de molienda.' });
     if (!Number.isInteger(campania) || campania < 2000 || campania > 2099) return r(400, { error: 'Campaña inválida.' });
-    const datos = { ...Object.fromEntries(CAMPOS_ORDEN.map(k => [k, txt(b[k], 120)])), descargas: limpiarDescargas(b.descargas) };
-    const ag = agruparPorDestino(datos.descargas);
+    const datos: Fila = { ...Object.fromEntries(CAMPOS_ORDEN.map(k => [k, txt(b[k], 160)])), descargas: limpiarDescargas(b.descargas) };
+    for (const [k, ops] of Object.entries(OPCIONES)) if (datos[k] && !ops.includes(String(datos[k]))) return r(400, { error: `${k === 'origen' ? 'ORIGEN' : 'ORGÁNICO / CONVENCIONAL'} admite ${ops.join(' o ')}.` });
+    const ag = agruparPorDestino(datos.descargas as Fila[]);
     if (ag.error) return r(400, { error: ag.error });
+    for (const g of ag.grupos) { const l = loteDeGrupo(g); const err = l ? errorLote(l, campania) : ''; if (err) return r(400, { error: err }); }
     try {
       if (!oid) {
         const nid = crypto.randomUUID();

@@ -20,7 +20,7 @@ export const hoyBodega = (env: Env) => ahoraBodega(env.TZ_BODEGA || 'America/Arg
 const fechaISO = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && new Date(v + 'T00:00:00Z').toISOString().slice(0, 10) === v;
 export const normVasija = (v: unknown) => txt(v).toLowerCase().replace(/\s+/g, '');
 
-async function leerLotes(env: Env): Promise<Doc> {
+export async function leerLotes(env: Env): Promise<Doc> {
   const f = await env.DB.prepare("SELECT json FROM documento WHERE modulo='lotes'").first<{ json: string }>();
   return f ? JSON.parse(f.json) as Doc : { meta: { version: 0 }, lotes: [], analisis: [], movimientos: [] };
 }
@@ -39,7 +39,7 @@ export async function siguienteNumero(env: Env, anio: number, doc?: Doc): Promis
 }
 
 /** Alta o corrección de Información ID en Lotes, con compare-and-swap y reintento. */
-async function escribirEnLotes(env: Env, quien: Identidad, lote: string, campos: Record<string, string>): Promise<'creado'|'actualizado'|'sin_cambios'> {
+export async function escribirEnLotes(env: Env, quien: Identidad, lote: string, campos: Record<string, string>): Promise<'creado'|'actualizado'|'sin_cambios'> {
   for (let intento = 0; intento < 3; intento++) {
     const doc = await leerLotes(env);
     const va = Number(doc.meta?.version ?? 0);

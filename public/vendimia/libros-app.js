@@ -5,7 +5,7 @@ import {resultadoFinFA} from './clics.js?v=1';
 import {confirmar,elegir} from './dialogos-v.js?v=1';
 import {OFICIALES,inicializar,montarFormulario} from './formularios-flujo.js?v=10';
 import {iniciarSimulacion} from './simulacion.js?v=1';
-import {iniciarOrdenesMolienda} from './ordenes-molienda.js?v=3';
+import {iniciarOrdenesMolienda} from './ordenes-molienda.js?v=5';
 import {leerBorrador,guardarBorrador,borrarBorrador} from './borradores.js';
 const $=id=>document.getElementById(id),ciw=window.CIW||{},escribe=['admin','editor'].includes(ciw.rol);
 let ingresos=[],editando=null,preferencia=null;const catalogo=new Map();let periodos=[],periodo=null,libros=[],actual=null,ocupado=false,motor=null;
