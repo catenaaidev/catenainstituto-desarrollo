@@ -39,6 +39,8 @@
     // La aplicada automáticamente al guardar se puede corregir dentro de la
     // ventana: al guardar los cambios se deshace y se vuelve a aplicar sola.
     if (o.aplicado && !o.aplicado.auto) return { puede: false, motivo: 'aplicada' };
+    // Ya confirmada en Lotes: los litros se movieron allá. Revertirla acá dejaría los dos módulos diciendo cosas distintas.
+    if (o.aplicado && o.aplicado.auto && o.marcas && o.marcas.lotes) return { puede: false, motivo: 'en-lotes' };
     if (rolActual !== 'programador' && escMinutosDesde(o, ahora) > ESC_MINUTOS_EDICION)
       return { puede: false, motivo: 'vencida' };
     // Marcada a mano como pasada al inventario, pero sin cambios registrados: no

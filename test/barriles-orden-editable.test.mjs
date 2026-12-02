@@ -83,6 +83,12 @@ describe('lo que ya frenaba antes sigue frenando', () => {
     expect(escPuedeEditar(auto(ESC_MINUTOS_EDICION + 1), 'programador', AHORA).puede).toBe(true);
   });
 
+  it('ya confirmada en Lotes no se edita ni se borra desde Barriles', () => {
+    const o = orden(1, { aplicado: { auto: true, cambios: [] }, marcas: { inventario: true, lotes: true } });
+    expect(escPuedeEditar(o, 'operario', AHORA)).toEqual({ puede: false, motivo: 'en-lotes' });
+    expect(escPuedeEditar(o, 'programador', AHORA).motivo).toBe('en-lotes');
+  });
+
   it('una orden marcada a mano se edita, pero avisando', () => {
     const o = orden(1, { marcas: { inventario: true } });
     expect(escPuedeEditar(o, 'operario', AHORA)).toEqual({ puede: true, aviso: 'marcada' });

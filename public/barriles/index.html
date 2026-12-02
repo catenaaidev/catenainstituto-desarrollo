@@ -5956,6 +5956,12 @@ function escDeshacer() {
 // El cartel que explica por qué una orden no se puede tocar. El del operario no
 // ofrece salida dentro de la app a propósito: la salida es avisarle a alguien.
 function escMotivoNoEditable(o, motivo) {
+  if (motivo === 'en-lotes') {
+    return `<h3>Orden ${escapeHtml(o.ot || '(sin OT)')}</h3>` +
+      '<p style="color:var(--sem-warn);">Esta orden ya se confirmó en Lotes: los litros se movieron allá.</p>' +
+      '<p class="nota">Para corregirla, primero hay que deshacer la OT en Lotes. Avisale al encargado.</p>' +
+      '<div class="acciones-modal"><button class="btn sec" onclick="document.getElementById(\x27modal\x27).classList.remove(\x27abierto\x27)">Cerrar</button></div>';
+  }
   if (motivo === 'vencida') {
     return `<h3>Orden ${escapeHtml(o.ot || '(sin OT)')}</h3>` +
       `<p style="color:#c62828; font-weight:700;">Pasaron más de ${ESC_MINUTOS_EDICION} minutos desde que se guardó.</p>` +
@@ -6674,7 +6680,7 @@ async function escBorrarOrden(id) {
     // 'vencida': borrar una orden ya aplicada sigue siendo cosa del programador,
     // como hasta ahora.
     const v = escPuedeEditar(o, rol);
-    if (v.motivo === 'vencida') {
+    if (v.motivo === 'vencida' || v.motivo === 'en-lotes') {
       $('modalContenido').innerHTML = escMotivoNoEditable(o, v.motivo);
       $('modal').classList.add('abierto');
       escDibujarHistorial();
@@ -6685,7 +6691,7 @@ async function escBorrarOrden(id) {
     const oViva = (estado.escaneos || []).find(x => x.id === id);
     if (!oViva) { escDibujarHistorial(); return; }
     const vViva = escPuedeEditar(oViva, rol);
-    if (vViva.motivo === 'vencida') {
+    if (vViva.motivo === 'vencida' || vViva.motivo === 'en-lotes') {
       dlgAvisar('Esa orden ya no se puede borrar.', { tipo: 'mal' });
       escDibujarHistorial();
       return;
