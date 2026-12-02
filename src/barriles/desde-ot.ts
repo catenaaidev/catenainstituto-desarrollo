@@ -152,6 +152,84 @@ export function aplicarCambiosInventario(
  * Lo llama la confirmación de la OT después de guardar Lotes. El permiso de
  * escritura en Lotes ya lo verificó el llamador; acá se exige también el de Barriles.
  */
+const CAMPOS_FOTO = ['estado', 'lote', 'cosecha', 'litros', 'fecha', 'ts', 'por', 'usosBarrica', 'inicioUso'] as const;
+/** Cómo estaba cada barril antes de aplicar la OT (para poder deshacerla). */
+function fotosAntes(inventario: unknown[], nums: string[]): Map<string, Record<string, unknown>> {
+  const quiero = new Set(nums), out = new Map<string, Record<string, unknown>>();
+  for (const f of inventario) {
+    if (!f || typeof f !== 'object') continue;
+    const fila = f as Record<string, unknown>, n = txt(fila.num);
+    if (!quiero.has(n) || out.has(n)) continue;
+    const foto: Record<string, unknown> = { num: n };
+    for (const k of CAMPOS_FOTO) if (Object.hasOwn(fila, k)) foto[k] = structuredClone(fila[k]);
+    out.set(n, foto);
+  }
+  return out;
+}
+
+/**
+ * Deshace en el inventario lo que aplicó una OT: vuelve cada barril a su foto
+ * de antes, SOLO si nadie lo tocó después (sigue con el sello de esa OT).
+ * Muta el inventario. Devuelve los revertidos y los que quedan como están.
+ */
+export function deshacerEnInventario(inventario: unknown[], antes: Record<string, unknown>[], ts: number) {
+  const porNum = new Map<string, Record<string, unknown>>();
+  for (const f of inventario) if (f && typeof f === 'object') { const k = txt((f as Record<string, unknown>).num); if (k && !porNum.has(k)) porNum.set(k, f as Record<string, unknown>); }
+  const revertidos: string[] = [], quedan: string[] = [];
+  for (const a of antes) {
+    const n = txt(a.num), fila = porNum.get(n);
+    if (!fila) continue;
+    if (Number(fila.ts) !== ts) { quedan.push(n); continue; }
+    for (const k of CAMPOS_FOTO) { if (Object.hasOwn(a, k)) fila[k] = structuredClone(a[k]); else delete fila[k]; }
+    revertidos.push(n);
+  }
+  return { revertidos, quedan };
+}
+
+/**
+ * POST /lotes/api/ot-barricas/deshacer  { ot_n }
+ * Lo llama Lotes al deshacer o revertir una OT ya aplicada: los barriles vuelven
+ * a como estaban antes de esa OT (según el historial de Barriles).
+ */
+export async function postOtBarricasDeshacer(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+  const origen = req.headers.get('Origin');
+  if (origen && origen !== new URL(req.url).origin) return json(403, { error: 'origen_invalido' });
+  const idB = await identidad(req, env, ctx, 'barriles');
+  if (!puedeEscribir(idB)) return json(403, { error: 'sin_permiso', detalles: ['tu usuario no puede escribir en el Inventario de barricas: los barriles no se volvieron atrás.'] });
+  let pedido: { ot_n?: unknown };
+  try { pedido = (await req.json()) as typeof pedido; } catch { return json(400, { error: 'JSON invalido' }); }
+  const otN = txt(pedido?.ot_n), clave = claveOT(otN);
+  if (!clave) return json(400, { error: 'validacion', detalles: ['falta ot_n'] });
+  const { results } = await env.DB.prepare(
+    "SELECT detalle FROM historial WHERE modulo='barriles' AND resumen LIKE 'OT %' ORDER BY version DESC LIMIT 400").all<{ detalle: string }>();
+  let reg: { ts: number; antes: Record<string, unknown>[] } | null = null;
+  for (const row of results ?? []) {
+    try {
+      const d = JSON.parse(row.detalle);
+      if (d && claveOT(d.ot) === clave && Array.isArray(d.antes) && d.antes.length && Number.isFinite(d.ts)) { reg = d; break; }
+    } catch { /* fila vieja sin JSON */ }
+  }
+  if (!reg) return json(200, { revertidos: [], quedan: [], sin_registro: true });
+  const autor = idB!.nombre ?? idB!.email;
+  for (let intento = 0; intento < 3; intento++) {
+    const doc = await leer(env);
+    if (!Array.isArray(doc.estado?.inventario)) return json(200, { revertidos: [], quedan: [], sin_registro: true });
+    const estado = structuredClone(doc.estado);
+    const r = deshacerEnInventario(estado.inventario as unknown[], reg.antes, reg.ts);
+    if (!r.revertidos.length) return json(200, { ...r, version: doc.version });
+    const nuevo: Documento = { version: doc.version + 1, estado };
+    if (!(await escribir(env, nuevo, idB!.email, doc.version))) continue;
+    await env.DB.prepare(
+      `INSERT INTO historial (modulo, version, ts, autor, email, resumen, detalle, forzado)
+       VALUES (?, ?, datetime('now'), ?, ?, ?, ?, 0)`,
+    ).bind('barriles', nuevo.version, autor, idB!.email, `OT ${otN} deshecha en Lotes: barricas vuelven atrás (${r.revertidos.length})`,
+      JSON.stringify({ ot: otN, deshacer: true, revertidos: r.revertidos, quedan: r.quedan })).run();
+    ctx.waitUntil(snapshotBarriles(env, nuevo));
+    return json(200, { ...r, version: nuevo.version });
+  }
+  return json(409, { error: 'conflicto', detalles: ['el Mapa cambió varias veces seguidas: reintentá en unos segundos.'] });
+}
+
 /** Marca "Lotes" en las órdenes escaneadas de esa OT. Devuelve cuántas cambió. */
 export function marcarLotesEnEscaneos(estado: Record<string, unknown>, otN: string): number {
   const clave = claveOT(otN);
@@ -205,7 +283,9 @@ export async function postOtBarricas(
     }
     const estado = structuredClone(doc.estado);
     const inventario = estado.inventario as unknown[];
-    const r = aplicarCambiosInventario(inventario, cambios, autor, Date.now(), historialUsos(estado.escaneos));
+    const fotos = fotosAntes(inventario, cambios.map((c) => c.num));
+    const ahora = Date.now();
+    const r = aplicarCambiosInventario(inventario, cambios, autor, ahora, historialUsos(estado.escaneos));
     const marcadas = marcarLotesEnEscaneos(estado, otN);
     if (!r.aplicadas.length && !marcadas) return json(200, { ...r, version: doc.version });
 
@@ -217,7 +297,8 @@ export async function postOtBarricas(
     ).bind(
       'barriles', nuevo.version, autor, idB!.email,
       `OT ${otN}: llenado/vaciado de barricas desde Lotes (${r.aplicadas.length})`,
-      JSON.stringify({ ot: otN, aplicadas: r.aplicadas, inexistentes: r.inexistentes, viejas: r.viejas }),
+      JSON.stringify({ ot: otN, clave: claveOT(otN), ts: ahora, aplicadas: r.aplicadas, inexistentes: r.inexistentes, viejas: r.viejas,
+        antes: r.aplicadas.map((n) => fotos.get(n)).filter(Boolean) }),
     ).run();
     ctx.waitUntil(snapshotBarriles(env, nuevo));
     return json(200, { ...r, version: nuevo.version });

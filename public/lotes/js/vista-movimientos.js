@@ -4,6 +4,7 @@
 import { $, esc, escA, num, DATOS, markDirty, guardar, mostrarTab, registrarVista,
          usuarioActual, irALote, mostrarOverlay, cerrarOverlay, vistaActiva } from './nucleo.js';
 import { avisar, informar, confirmar } from './dialogos.js';
+import { deshacerBarricasDeOT } from './ot-barricas-deshacer.js';
 import { toggleSort, sortRows, opcionesValores, matchValor,
          initFiltrosMulti, pasaMulti, limpiarFiltrosMulti, setF, ordenValido } from './tabla.js';
 import { abrirFiltroColumna } from '../../shared/filtros-tablas.js?v=3';
@@ -283,6 +284,7 @@ function _abrirBorrarOTAplicada(ot, plan){
     }
     aplicarDeshacer(DATOS(), nuevo);
     fin(otV);
+    deshacerBarricasDeOT(otV.ot).then(b => { if (b && b.texto) avisar(b.texto, { tipo: b.ok ? 'info' : 'mal' }); });
   });
 }
 

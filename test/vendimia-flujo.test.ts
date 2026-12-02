@@ -132,6 +132,32 @@ describe('Recorrido completo por lote y vasija', () => {
     expect(n.datos).toMatchObject({ cantidad: '130', unidad: 'g' });
   });
 
+  it('nutrientes a 24 h desde la pantalla real; cancelar la siembra cancela sus nutrientes y no traba la vasija', async () => {
+    pid = (await pedir('/precargas', { lote: aa + '509', campos: { variedad: 'Malbec' }, nuevo: true })).body.periodo_id;
+    await reg('T 7', 'analisis_inicial', hace(8), { kg_recibidos: 1000, merma: 20, ph: 3.6 });
+    const v = await vas('T 7');
+    const nutr = { producto: 'Nutristar org', dosis: '20', unidad_dosis: 'g/hL', instrucciones: 'x', responsable: 'Bodega' };
+    const conf = () => pedir('/tecnico/confirmar-ph', { op: op(), periodo_id: pid, vasija: 'T 7', registro_id: v.ph_registro, revisado: true, receta, receta_nutrientes: nutr, calculo_litros: 1000 });
+    let c = await conf();
+    expect(c.status).toBe(200);
+    const s1 = c.body.siembra_id;
+    let L = await lote();
+    expect(L.ots.find((o: any) => o.tipo === 'nutrientes').datos.demora_horas).toBe(24);
+    // cancelar la siembra cancela también sus nutrientes
+    expect((await pedir(`/ot/${s1}/cancelar`, { motivo: 'error de vasija' })).status).toBe(200);
+    L = await lote();
+    expect(L.ots.filter((o: any) => o.tipo === 'nutrientes').every((o: any) => o.estado === 'cancelada')).toBe(true);
+    // se vuelve a confirmar y la vasija sigue: siembra → nutrientes de ESA siembra, 24 h después
+    c = await conf();
+    expect(c.status).toBe(200);
+    await pedir(`/ot/${c.body.siembra_id}/ejecutar`, { op: op(), completa: true, fecha_real: hace(2), producto: 'Levadura X', cantidad: 200 });
+    L = await lote();
+    const nut = L.ots.find((o: any) => o.tipo === 'nutrientes' && o.estado !== 'cancelada');
+    expect(nut.estado).toBe('programada');
+    expect(Date.parse(nut.programada_para) - Date.parse(hace(2))).toBeGreaterThan(23 * 3600000);
+    expect((await vas('T 7')).proxima.clave).toBe('esperar_nutrientes');
+  });
+
   it('muestra los análisis del módulo Lotes del mismo lote con el pH evaluado', async () => {
     const num = aa + '508';
     pid = (await pedir('/precargas', { lote: num, campos: { variedad: 'Malbec' }, nuevo: true })).body.periodo_id;

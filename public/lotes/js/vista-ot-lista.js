@@ -12,6 +12,7 @@
 'use strict';
 
 import { $, esc, escA, DATOS, markDirty, guardar, usuarioActual, overlayMinimizado } from './nucleo.js';
+import { deshacerBarricasDeOT } from './ot-barricas-deshacer.js';
 import { avisar, confirmar, pedir } from './dialogos.js';
 import { puedeRevertir, planReversion, revertirOT, motivoValido, MOTIVO_MIN } from './ot-reversion.js';
 import { etiquetaPdf, desfaseCarpeta } from './ot-pdf.js';
@@ -282,6 +283,7 @@ async function _revertirEjecutada(id){
   _soloPendientes = false;
   await guardar(false);
   _cb.onCambio();
+  if (r.volvieron){ const b = await deshacerBarricasDeOT(viva.ot); if (b && b.texto) avisar(b.texto, { tipo: b.ok ? 'ok' : 'mal' }); }
 }
 
 function _pintarDer(foco){

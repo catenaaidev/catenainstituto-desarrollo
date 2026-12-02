@@ -1331,3 +1331,25 @@ describe('corte: el extra del mismo lote anota extras_mismo', () => {
     expect(realesDeExtras(p, () => ({}))).toEqual([{ i: null, k: 0, destino_real: '1 barrica + 1 T50', litros_reales: 275, merma_litros: null }]);
   });
 });
+
+describe('auditoría de OT 2026-12-02', () => {
+  it('tq-tq con el lote en dos tanques: el vino del tanque de origen no desaparece', () => {
+    const lotes = [{ lote: 26400, vasija_grande: 2950, litros_actuales: 2950, vasija_actual: 'T 201 + T 154' }];
+    const p = proponer({ ot: ot('tq-tq', [{ lote: '26400', litros_previstos: 1000 }]),
+      lotes, mermas: [], padron: PADRON, hoy: '2026-12-02',
+      entradas: { por_lote: [{ vasija: '154', litros_manual: 1000 }], corte: null } });
+    const it0 = p.items[0];
+    expect(it0.despues.vasija_grande).toBe(2950);
+    expect(it0.merma_litros).toBe(0);
+    expect(it0.avisos.join(' ')).toMatch(/varios tanques/);
+  });
+  it('la merma se calcula contra lo realmente trasegado, no contra lo previsto', () => {
+    const lotes = [{ lote: 26217, cap225: 12, litros_actuales: 2700, vasija_actual: '12 barricas' }];
+    const p = proponer({ ot: ot('barricas-barricas', [{ lote: '26217', barriles: DOCE, litros_previstos: 2700 }]),
+      lotes, mermas: [], padron: PADRON, hoy: '2026-12-02',
+      entradas: { por_lote: [{ barricas_llenas: 10, mermas: [] }], corte: null } });
+    const it0 = p.items[0];
+    fijarTrasegado(it0, 'cap225', 'trasegaron', 10, []);
+    expect(it0.merma_litros).toBe(0);
+  });
+});

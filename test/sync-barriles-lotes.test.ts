@@ -26,3 +26,22 @@ describe('marcarLotesEnEscaneos', () => {
     expect(marcarLotesEnEscaneos(estado, '957')).toBe(0);
   });
 });
+
+import { aplicarCambiosInventario, deshacerEnInventario } from '../src/barriles/desde-ot';
+describe('deshacer una OT de Lotes devuelve los barriles', () => {
+  it('vuelve a la foto de antes solo los que nadie tocó después', () => {
+    const inv: any[] = [
+      { num: '1', cap: 225, estado: 'VACIO', lote: '', litros: 0, fecha: '2026-11-01', ts: 1 },
+      { num: '2', cap: 225, estado: 'VACIO', lote: '', litros: 0, fecha: '2026-11-01', ts: 1 },
+    ];
+    const antes = inv.map((f) => ({ ...f }));
+    const ts = 5000;
+    const r = aplicarCambiosInventario(inv, [{ num: '1', estado: 'LLENO', lote: '26236' }, { num: '2', estado: 'LLENO', lote: '26236' }] as any, 'x', ts);
+    expect(r.aplicadas).toEqual(['1', '2']);
+    inv[1].ts = 9999; inv[1].estado = 'MERMO';   // alguien lo tocó después
+    const d = deshacerEnInventario(inv, antes, ts);
+    expect(d).toEqual({ revertidos: ['1'], quedan: ['2'] });
+    expect(inv[0]).toMatchObject({ estado: 'VACIO', lote: '', litros: 0, ts: 1 });
+    expect(inv[1].estado).toBe('MERMO');
+  });
+});

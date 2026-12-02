@@ -18,7 +18,7 @@ import { validarOrdenesEjecutadas, reversionesAplicadas, sellarReversiones } fro
 import { validarTechoSo2, sellosExcepcionesSo2 } from './motores/techo-so2';
 import { ETAPAS, etapasSugeridas } from './motores/etapas';
 import { barrilesDeLotes, barrilesPorNum, escaneosDeOT, estadoOTEnLotes } from './motores/barriles-lote';
-import { postOtBarricas } from '../barriles/desde-ot';
+import { postOtBarricas, postOtBarricasDeshacer } from '../barriles/desde-ot';
 import { leerAnios, enAnios, recortarPorAnios, anioDeLote } from './motores/anios';
 
 const MODULO = 'lotes';
@@ -379,6 +379,12 @@ export async function rutasLotes(
     const ot = (new URL(req.url).searchParams.get('ot') ?? '').trim();
     if (!ot) return json(400, { error: 'falta el parámetro ot' });
     return json(200, estadoOTEnLotes(await leerDocumento(env), ot));
+  }
+
+  // ---------- POST /ot-barricas/deshacer  { ot_n } ----------
+  if (ruta === '/ot-barricas/deshacer' && req.method === 'POST') {
+    if (!puedeEscribir(id)) return json(403, { error: 'sin_permiso', detalles: ['tu usuario es de solo lectura en Lotes.'] });
+    return postOtBarricasDeshacer(req, env, ctx);
   }
 
   // ---------- POST /ot-barricas  { ot_n, cambios } ----------

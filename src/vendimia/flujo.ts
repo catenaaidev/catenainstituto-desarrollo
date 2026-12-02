@@ -172,6 +172,10 @@ export function vasijasDe(L: Lote): string[] {
 const de = (L: Lote, v: string) => { const n = normVasija(v); const f = (x: Fila) => normVasija(x.vasija) === n; return { reg: L.registros.filter(x => f(x) && !x.anulado), ots: L.ots.filter(x => f(x) && x.estado !== 'cancelada'), dec: L.decisiones.filter(f) }; };
 const datosDe = (x: Fila) => parse(x.datos);
 
+/** Horas entre la siembra ejecutada y la emisión de nutrientes (criterio de bodega). */
+export const DEMORA_NUTRIENTES_H = 24;
+const demoraNutrientes = (d: Fila) => { const h = num(d?.demora_horas); return h !== null && h >= 0 && h <= 72 ? h : DEMORA_NUTRIENTES_H; };
+
 /** Próxima acción de una vasija: una sola, la siguiente del circuito. */
 export function proximaAccion(L: Lote, vasija: string): { clave: string; texto: string; quien: string; bloqueo?: string } {
   const { reg, ots, dec } = de(L, vasija);
@@ -184,7 +188,7 @@ export function proximaAccion(L: Lote, vasija: string): { clave: string; texto: 
   const siembra = ots.find(o => o.tipo === 'siembra');
   if (!siembra) return { clave: 'confirmar_ph', texto: 'Confirmar pH para siembra', quien: 'técnico' };
   if (siembra.estado !== 'ejecutada') return { clave: 'ejecutar_siembra', texto: `Ejecutar la siembra (OT ${siembra.numero})`, quien: 'operario', bloqueo: siembra.estado === 'parcial' ? 'La siembra quedó parcial: los nutrientes no se programan hasta completarla.' : undefined };
-  const nut = ots.find(o => o.tipo === 'nutrientes');
+  const nut = ots.find(o => o.tipo === 'nutrientes' && o.origen_id === siembra.id) ?? ots.find(o => o.tipo === 'nutrientes' && !o.origen_id);
   if (nut && nut.estado === 'borrador') return { clave: 'aprobar_nutrientes', texto: 'Aprobar la receta de nutrientes', quien: 'técnico', bloqueo: 'Faltan datos de la receta de nutrientes: la OT no se imprime incompleta.' };
   if (nut && nut.estado === 'programada') return { clave: 'esperar_nutrientes', texto: `Nutrientes programados para ${nut.programada_para}`, quien: 'sistema' };
   if (nut && !['ejecutada'].includes(nut.estado)) return { clave: 'ejecutar_nutrientes', texto: `Ejecutar nutrientes (OT ${nut.numero})`, quien: 'operario' };
@@ -412,7 +416,7 @@ export async function rutasFlujo(req: Request, env: Env, ctx: ExecutionContext, 
           const rn: Fila = Object.fromEntries(RECETA.map(k => [k, txt((esObj(b.receta_nutrientes) ? b.receta_nutrientes : {})[k], 1000)]));
           rn.responsable ||= nombre;
           if (b.calculo_litros !== undefined && rn.producto && rn.dosis) Object.assign(rn, calcularCantidad(rn.dosis, rn.unidad_dosis, b.calculo_litros));
-          if (b.calculo_litros !== undefined) { rn.demora_horas = 0; rn.litros_base = receta.litros_base; rn.adicionales = calcularAdicionales(b.adicionales_nutrientes, b.calculo_litros); }
+          if (b.calculo_litros !== undefined) { const dh = num(b.demora_nutrientes_horas); rn.demora_horas = dh !== null && dh >= 0 && dh <= 72 ? dh : DEMORA_NUTRIENTES_H; rn.litros_base = receta.litros_base; rn.adicionales = calcularAdicionales(b.adicionales_nutrientes, b.calculo_litros); }
           const nOk = faltantesReceta(rn).length === 0;
           const s = await crearOT(env, { periodo_id: L.ing.periodo_id, vasija, tipo: 'siembra', estado: 'emitida', datos: { ...receta, confirmacion_ph: { registro_id: reg!.id, fecha: reg!.fecha_muestra, ph, ...ev }, ...(Object.keys(excepciones).length ? { excepciones } : {}) }, autor: yo, aprobada: true });
           const n = await crearOT(env, { periodo_id: L.ing.periodo_id, vasija, tipo: 'nutrientes', estado: nOk ? 'aprobada' : 'borrador', datos: rn, autor: yo, aprobada: nOk, origen_id: s.ot.id });
@@ -481,7 +485,7 @@ export async function rutasFlujo(req: Request, env: Env, ctx: ExecutionContext, 
           if (completa && ot.tipo === 'siembra') {
             // +24 h desde la ejecución REAL de la siembra (no desde creación, aprobación ni impresión).
             const nut = await env.DB.prepare("SELECT datos FROM vend_ot WHERE origen_id=? AND tipo='nutrientes'").bind(ot.id).first<Fila>();
-            const prog = new Date(Date.parse(f) + (parse(nut?.datos).demora_horas === 0 ? 0 : 24) * 3600000).toISOString();
+            const prog = new Date(Date.parse(f) + demoraNutrientes(parse(nut?.datos)) * 3600000).toISOString();
             extra.push(env.DB.prepare("UPDATE vend_ot SET programada_para=?, estado=CASE estado WHEN 'aprobada' THEN 'programada' ELSE estado END, actualizado=datetime('now') WHERE origen_id=? AND tipo='nutrientes' AND estado IN ('aprobada','borrador')").bind(prog, ot.id));
           }
           await cas('estado=?, ejecucion=?', [completa ? 'ejecutada' : 'parcial', JSON.stringify(ej)], ['emitida', 'en_ejecucion', 'parcial'], extra);
@@ -507,7 +511,9 @@ export async function rutasFlujo(req: Request, env: Env, ctx: ExecutionContext, 
       }
       if (accion === 'cancelar') {
         if (!txt(b.motivo)) throw new Regla(400, 'Indicá el motivo de la cancelación.');
-        await cas("estado='cancelada'", [], ['borrador', 'aprobada', 'programada', 'emitida', 'en_ejecucion', 'parcial'], [evento(env, ot, 'cancelada', { motivo: txt(b.motivo, 1000) }, yo), env.DB.prepare("UPDATE vend_movs SET estado='cancelado' WHERE ot_id=? AND estado='solicitado'").bind(rid), env.DB.prepare("UPDATE impresion_trabajos SET estado='cancelado' WHERE ot_id=? AND estado='en_cola'").bind(rid)]);
+        await cas("estado='cancelada'", [], ['borrador', 'aprobada', 'programada', 'emitida', 'en_ejecucion', 'parcial'], [evento(env, ot, 'cancelada', { motivo: txt(b.motivo, 1000) }, yo), env.DB.prepare("UPDATE vend_movs SET estado='cancelado' WHERE ot_id=? AND estado='solicitado'").bind(rid), env.DB.prepare("UPDATE impresion_trabajos SET estado='cancelado' WHERE ot_id=? AND estado IN ('en_cola','tomado','error')").bind(rid),
+          env.DB.prepare("UPDATE impresion_trabajos SET estado='cancelado' WHERE estado IN ('en_cola','tomado','error') AND ot_id IN (SELECT id FROM vend_ot WHERE origen_id=? AND estado IN ('borrador','aprobada','programada','emitida'))").bind(rid),
+          env.DB.prepare("UPDATE vend_ot SET estado='cancelada', actualizado=datetime('now') WHERE origen_id=? AND estado IN ('borrador','aprobada','programada','emitida')").bind(rid)]);
         return r(200, { ok: true });
       }
       if (accion === 'corregir-ejecucion') {
@@ -517,7 +523,7 @@ export async function rutasFlujo(req: Request, env: Env, ctx: ExecutionContext, 
         const extra: D1PreparedStatement[] = [evento(env, ot, 'ejecucion_corregida', { antes: parse(ot.ejecucion).fecha_real, despues: f, motivo: txt(b.motivo, 1000) }, yo)];
         if (ot.tipo === 'siembra') {
           const nut = await env.DB.prepare("SELECT * FROM vend_ot WHERE origen_id=? AND tipo='nutrientes'").bind(rid).first<Fila>();
-          if (nut && ['programada', 'borrador'].includes(nut.estado)) extra.push(env.DB.prepare('UPDATE vend_ot SET programada_para=? WHERE id=?').bind(new Date(Date.parse(f) + (parse(nut.datos).demora_horas === 0 ? 0 : 24) * 3600000).toISOString(), nut.id), evento(env, nut, 'reprogramada', { por: 'corrección de la siembra' }, yo));
+          if (nut && ['programada', 'borrador'].includes(nut.estado)) extra.push(env.DB.prepare('UPDATE vend_ot SET programada_para=? WHERE id=?').bind(new Date(Date.parse(f) + demoraNutrientes(parse(nut.datos)) * 3600000).toISOString(), nut.id), evento(env, nut, 'reprogramada', { por: 'corrección de la siembra' }, yo));
           else if (nut) extra.push(evento(env, nut, 'aviso_siembra_corregida', { nota: 'La OT de nutrientes ya estaba emitida; revisar manualmente.' }, yo));
         }
         await cas('ejecucion=?', [JSON.stringify(ej)], ['ejecutada'], extra);
@@ -543,9 +549,9 @@ export async function rutasAgente(req: Request, env: Env, sub: string): Promise<
   if (req.method !== 'POST') return r(404, { error: 'ruta_no_encontrada' });
   if (sub === '/tomar') {
     // Toma el trabajo más viejo; si un agente lo tomó y no respondió en 2 min, se reintenta.
-    const t = await env.DB.prepare("SELECT t.*, i.ip, i.protocolo, i.puerto, i.copias, i.papel FROM impresion_trabajos t JOIN impresoras i ON i.id=t.impresora_id AND i.activa=1 WHERE (t.estado='en_cola' OR (t.estado='tomado' AND t.tomado_hasta<?) OR (t.estado='error' AND t.intentos<5)) ORDER BY t.creado LIMIT 1").bind(ahora()).first<Fila>();
+    const t = await env.DB.prepare("SELECT t.*, i.id AS imp_id, i.ip, i.protocolo, i.puerto, i.copias, i.papel FROM impresion_trabajos t JOIN impresoras i ON i.id=COALESCE(t.impresora_id,(SELECT id FROM impresoras WHERE activa=1 AND automatico=1 ORDER BY nombre LIMIT 1)) AND i.activa=1 WHERE (t.estado='en_cola' OR (t.estado='tomado' AND t.tomado_hasta<?) OR (t.estado='error' AND t.intentos<5)) ORDER BY t.creado LIMIT 1").bind(ahora()).first<Fila>();
     if (!t) return r(200, { trabajo: null });
-    const u = await env.DB.prepare("UPDATE impresion_trabajos SET estado='tomado', tomado_hasta=?, intentos=intentos+1, actualizado=datetime('now') WHERE id=? AND estado=?").bind(new Date(Date.now() + 120000).toISOString(), t.id, t.estado).run();
+    const u = await env.DB.prepare("UPDATE impresion_trabajos SET estado='tomado', tomado_hasta=?, intentos=intentos+1, impresora_id=COALESCE(impresora_id,?), actualizado=datetime('now') WHERE id=? AND estado=?").bind(new Date(Date.now() + 120000).toISOString(), t.imp_id ?? null, t.id, t.estado).run();
     if (u.meta.changes !== 1) return r(200, { trabajo: null });
     return r(200, { trabajo: { id: t.id, numero: t.numero, version: t.version, documento: t.documento, impresora: { ip: t.ip, protocolo: t.protocolo, puerto: t.puerto, copias: t.copias, papel: t.papel } } });
   }

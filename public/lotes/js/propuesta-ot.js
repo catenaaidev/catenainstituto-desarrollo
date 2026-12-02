@@ -321,7 +321,19 @@ export function fijarTrasegado(item, clave, campo, valor, mermas, padron){
   // que queda de cada tipo.
   item.despues.vasija_actual = unirVasijas(item.vasija_recibe || '',
     vasijaSegunEnvases((item.antes && item.antes.vasija_actual) || '', quedaDe(item), padron));
+  mermaContraVaciado(item);
   recalcularItem(item, mermas);
+}
+
+/* Merma = lo que realmente salió (vaciado) - lo que llegó. Si no hay vaciado
+ * conocido, queda la de los previstos. La merma escrita a mano no se toca. */
+export function mermaContraVaciado(item){
+  if (!item || item.merma_manual || item.litros_llegados == null || !item.vaciado) return;
+  const salio = litrosDeEnvases(envasesDe(item.vaciado));
+  if (!(salio > 0)) return;
+  item.litros_vaciados = r1(salio);
+  item.litros_origen = r1(salio);   // lo que salió de verdad: así las mermas de los extra cuadran también
+  item.merma_litros = r1(salio - item.litros_llegados);
 }
 
 export function llenadoDeEntrada(entrada, tipo, padron){
@@ -568,8 +580,18 @@ export function proponer({ ot, lotes, mermas, padron, entradas, hoy, escaneos })
       let mismoTanque = false;
       if (tipo === 'tanque' && env.vasija_grande > 0){
         const destNum = normalizarNumVasija(entrada && entrada.vasija);
-        const grupos = String(lote.vasija_actual || '').match(/\d+/g) || [];
-        mismoTanque = !!destNum && grupos.includes(destNum);
+        // Solo los tanques: "4 barricas" o "Nave 2" no son tanques del lote.
+        const grupos = [...new Set(String(lote.vasija_actual || '').split('+')
+          .map(x => (/^\s*(?:t|h|tq|tanque)?\s*(\d+)\s*$/i.exec(x) || [])[1]).filter(Boolean))];
+        if (destNum && grupos.includes(destNum)){
+          if (grupos.length === 1) mismoTanque = true;
+          else {
+            // El lote está en varios tanques: el total medido en el destino no
+            // dice cuánto queda en los otros. Se pide lo que ENTRÓ, no el total.
+            avisos.push('El lote está en varios tanques (' + lote.vasija_actual + '): cargá en litros solo lo que entró a este tanque, no el total medido.');
+            if (entrada && entrada.cm !== '' && entrada.cm != null){ bloqueado = true; llegados = null; }
+          }
+        }
       }
       const quedaAlgo = litrosDeEnvases(env) > 0;   // lo que sobrevive al vaciado, antes de llenar
       const restante = env;
@@ -610,6 +632,7 @@ export function proponer({ ot, lotes, mermas, padron, entradas, hoy, escaneos })
       merma_litros: origen != null && llegados != null ? r1(origen - llegados) : null,
       litros_despues: null, avisos, bloqueado, revisar, fuente, vasija_recibe: vasijaRecibe };
     anotarVaciado(item, vaciado);
+    if (!corte && !(numONull(((entradas.por_lote || [])[i] || {}).merma) != null)) mermaContraVaciado(item);
     recalcularItem(item, mermas);
     // I3: barricas_llenas arranca con las previstas; si ademas se agrega la
     // merma, esa barrica se cuenta dos veces y la merma da negativa.
