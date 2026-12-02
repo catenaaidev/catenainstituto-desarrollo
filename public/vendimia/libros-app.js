@@ -5,6 +5,7 @@ import {resultadoFinFA} from './clics.js?v=1';
 import {confirmar,elegir} from './dialogos-v.js?v=1';
 import {OFICIALES,inicializar,montarFormulario} from './formularios-flujo.js?v=10';
 import {iniciarSimulacion} from './simulacion.js?v=1';
+import {iniciarOrdenesMolienda} from './ordenes-molienda.js?v=3';
 import {leerBorrador,guardarBorrador,borrarBorrador} from './borradores.js';
 const $=id=>document.getElementById(id),ciw=window.CIW||{},escribe=['admin','editor'].includes(ciw.rol);
 let ingresos=[],editando=null,preferencia=null;const catalogo=new Map();let periodos=[],periodo=null,libros=[],actual=null,ocupado=false,motor=null;
@@ -129,7 +130,7 @@ $('form-ingreso').addEventListener('input',e=>{if(e.target.name==='lote')elegirD
 $('siguiente-lote').onclick=async()=>{try{if(precarga?.confirmada)throw Error('El número de un lote confirmado no se cambia.');const r=await api('/siguiente?anio='+hoy().slice(0,4));const f=$('form-ingreso');f.elements.lote.value=r.lote;if(!f.elements.origen.value)f.elements.origen.value='Uva';$('maestro-aviso').textContent=`Número propuesto: ${r.lote}. Podés cambiarlo; el servidor evita duplicados.`;programarPrecarga();}catch(e){estadoPrecarga(e.message,'error');}};
 $('form-ingreso').onsubmit=e=>{e.preventDefault();ejecutar(async()=>{let r;try{r=await guardarPrecarga(true);}catch{return;}$('dialog-ingreso').close();await cargarIngresos();if(!periodo||periodo.id!==r.periodo_id)await abrirLote(r.periodo_id);else renderInicio();aviso('Lote precargado. Abrí la planilla que corresponda: los datos del lote y la fecha de recepción se completan solos.');});};
 $('dialog-ingreso').addEventListener('close',()=>{clearTimeout(timerPrecarga);if(/^\d{5}$/.test(valoresPrecarga().lote)&&$('ingreso-save').dataset.state==='pendiente')guardarPrecarga(false).then(()=>cargarIngresos()).catch(()=>{});else if(precarga)cargarIngresos().catch(()=>{});});
-$('nuevo-ingreso').onclick=()=>abrirPrecarga();$('editar-ingreso').onclick=()=>abrirPrecarga(ficha());
+$('nuevo-ingreso').onclick=()=>abrirPrecarga();iniciarOrdenesMolienda({api,escribe,aviso,hoy,confirmar,abrirLote:pid=>ejecutar(async()=>{await cargarIngresos();await abrirLote(pid);})});$('editar-ingreso').onclick=()=>abrirPrecarga(ficha());
 $('volver-inicio').onclick=()=>ejecutar(async()=>{if(!await cerrarActual())return;panel.cerrar();periodo=null;libros=[];$('contenido-periodo').hidden=true;$('seguimiento').hidden=true;await cargarIngresos();});
 $('finalizar-lote').onclick=()=>ejecutar(async()=>{const f=ficha(),fin=f.estado!=='finalizado';if(!await confirmar({titulo:fin?'Finalizar el lote':'Reabrir el lote',texto:fin?'Sus planillas quedan en solo lectura (un administrador puede reabrirlo).':'El lote vuelve a quedar en proceso.',si:fin?'Finalizar':'Reabrir',peligro:fin}))return;if(!await cerrarActual())return;await api('/estado/'+f.periodo_id,{estado:fin?'finalizado':'en_proceso',version:f.version});await cargarIngresos();await cargarEtapas();});
 const FILTROS=['anio','estado','variedad','distrito','proyecto','vinedo','autor','planilla','desde','vasija'];
