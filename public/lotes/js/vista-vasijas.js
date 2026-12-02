@@ -5,7 +5,7 @@
 
 import { $, esc, escA, DATOS, markDirty } from './nucleo.js';
 import { PADRON_INICIAL, normalizarNumVasija } from './vasijas-padron.js';
-import { abrirFiltroColumna, compararColumna } from '../../shared/filtros-tablas.js?v=3';
+import { abrirFiltroColumna, compararColumna } from '../../shared/filtros-tablas.js?v=4';
 import { TABLAS_CUBICACION } from './cubicacion-tablas.js';
 
 const OPCIONES_TABLA = [['', 'sin tabla'], ...Object.entries(TABLAS_CUBICACION).map(([k, t]) => [k, t.nombre])];

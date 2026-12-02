@@ -7,7 +7,7 @@ import { avisar, informar, confirmar } from './dialogos.js';
 import { deshacerBarricasDeOT } from './ot-barricas-deshacer.js';
 import { toggleSort, sortRows, opcionesValores, matchValor,
          initFiltrosMulti, pasaMulti, limpiarFiltrosMulti, setF, ordenValido } from './tabla.js';
-import { abrirFiltroColumna } from '../../shared/filtros-tablas.js?v=3';
+import { abrirFiltroColumna } from '../../shared/filtros-tablas.js?v=4';
 import { activarGrilla, adaptadorCols, repintarGrilla } from './grilla.js';
 import { montarVirtual, soltarVirtual } from './tabla-virtual.js';
 import { anchoDeTexto } from './anchos-cols.js';

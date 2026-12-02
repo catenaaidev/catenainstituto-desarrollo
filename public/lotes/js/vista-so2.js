@@ -8,7 +8,7 @@ import { montarVirtual, soltarVirtual } from './tabla-virtual.js';
 import { anchoDeTexto } from './anchos-cols.js';
 import { pasaMulti, opcionesValores,
          initFiltrosMulti, limpiarFiltrosMulti, setF } from './tabla.js';
-import { abrirFiltroColumna, compararColumna } from '../../shared/filtros-tablas.js?v=3';
+import { abrirFiltroColumna, compararColumna } from '../../shared/filtros-tablas.js?v=4';
 import { fmtFecha } from './fechas.js';
 import { calcCorreccionSO2 } from './so2-calculo.js';
 import { techoSo2OT, problemaObjetivoSo2 } from './criterios.js';

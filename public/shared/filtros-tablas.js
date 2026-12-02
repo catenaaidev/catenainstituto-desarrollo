@@ -75,3 +75,56 @@ export function activarFiltrosTablas(){
 }
 if(typeof window!=='undefined')window.CIWColumnas={abrir:abrirFiltroColumna,cerrar:()=>cerrar(),comparar:compararColumna};
 if(typeof document!=='undefined'&&typeof MutationObserver!=='undefined'){if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',activarFiltrosTablas,{once:true});else activarFiltrosTablas();}
+
+// ---------- Colores por columna ----------
+// Cada persona pinta las columnas que quiera desde el menú de filtro de la
+// cabecera (en cualquiera de los motores: este, el de Lotes/Prensas o el de
+// Órdenes). Se guarda por pantalla, tabla y NOMBRE de columna en este
+// navegador, así sobrevive a redibujos, filtros y recargas. Es preferencia de
+// vista: no toca datos, exportación ni impresión.
+export const PALETA_COLUMNAS=[['Amarillo','rgba(250,204,21,.30)'],['Verde','rgba(34,197,94,.24)'],['Celeste','rgba(56,189,248,.26)'],['Rosa','rgba(244,114,182,.24)'],['Naranja','rgba(251,146,60,.28)'],['Lila','rgba(167,139,250,.28)'],['Gris','rgba(148,163,184,.30)']];
+const CLAVE_COLORES='ciw:colores-columnas';
+const leerColores=()=>{try{const v=JSON.parse(localStorage.getItem(CLAVE_COLORES)||'{}');return v&&typeof v==='object'?v:{};}catch(e){return {};}};
+const guardarColores=v=>{try{localStorage.setItem(CLAVE_COLORES,JSON.stringify(v));}catch(e){}};
+export function nombreColumna(th){const c=th.cloneNode(true);c.querySelectorAll('button,.mfilt,input,select').forEach(n=>n.remove());return c.textContent.replace(/[▲▼▾↑↓]/g,'').replace(/\s+/g,' ').trim();}
+function cabeceraDe(t){if(t.tHead&&t.tHead.rows.length)return t.tHead.rows[t.tHead.rows.length-1];return [...t.rows].find(r=>[...r.cells].some(c=>c.tagName==='TH'))||null;}
+export function claveTabla(t){const ancla=t.id||t.closest('[id]')?.id||'';const cab=cabeceraDe(t);const firma=cab?[...cab.cells].slice(0,4).map(nombreColumna).join('|'):'';return location.pathname+'#'+ancla+'#'+(t.id?'':firma);}
+const hash=s=>{let h=0;for(let i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))|0;return 'c'+(h>>>0).toString(36);};
+const reglas=new Map();let hojaColores=null;
+function escribirHoja(){if(!hojaColores){hojaColores=document.createElement('style');hojaColores.id='ciw-colores-columnas';document.head.append(hojaColores);}hojaColores.textContent='@media screen{\n'+[...reglas.values()].join('\n')+'\n}';}
+export function pintarColores(t){
+  if(!t||t.tagName!=='TABLE')return;const cab=cabeceraDe(t);if(!cab)return;
+  const clave=claveTabla(t),mapa=leerColores()[clave];const id=hash(clave);
+  if(!mapa||!Object.keys(mapa).length){if(reglas.delete(id))escribirHoja();return;}
+  t.dataset.ciwColores=id;let pos=1;const css=[];
+  for(const th of cab.cells){const col=mapa[nombreColumna(th)];if(col&&th.colSpan===1)css.push(`table[data-ciw-colores="${id}"] tr>:nth-child(${pos}){box-shadow:inset 0 0 0 9999px ${col}!important}`);pos+=th.colSpan||1;}
+  reglas.set(id,css.join('\n'));escribirHoja();
+}
+function repintarIguales(clave){document.querySelectorAll('table').forEach(t=>{if(claveTabla(t)===clave)pintarColores(t);});}
+export function seccionColor(th){
+  const t=th.closest('table');const nombre=nombreColumna(th);const s=el('div',undefined,'ciw-color-col');s._th=th;
+  if(!t||!nombre)return s;const clave=claveTabla(t);
+  const actual=()=>(leerColores()[clave]||{})[nombre]||'';
+  const elegir=color=>{const todo=leerColores();const m=todo[clave]||(todo[clave]={});if(color)m[nombre]=color;else delete m[nombre];if(!Object.keys(m).length)delete todo[clave];guardarColores(todo);repintarIguales(clave);marcar();};
+  const botones=[];
+  s.append(el('span','Color de columna'));
+  for(const [n,c] of PALETA_COLUMNAS){const b=btn('',()=>elegir(c));b.title=n;b.setAttribute('aria-label','Pintar la columna '+nombre+' de '+n);b.style.background=c;b.dataset.color=c;botones.push(b);s.append(b);}
+  const sin=btn('Sin color',()=>elegir(''));sin.className='ciw-color-sin';s.append(sin);
+  function marcar(){const a=actual();for(const b of botones)b.setAttribute('aria-pressed',String(b.dataset.color===a));}
+  marcar();return s;
+}
+// Engancha el selector de color en el panel de filtro que se abra desde un <th>,
+// sea cual sea el motor que lo dibujó.
+let ultimoTh=null;
+function engancharColor(){
+  if(!ultimoTh||!ultimoTh.isConnected)return;
+  const p=document.querySelector('.ciw-filtro-menu, .mfilt-panel.open, .ord-emb-panel');if(!p)return;
+  const prev=p.querySelector(':scope > .ciw-color-col');if(prev&&prev._th===ultimoTh)return;prev?.remove();
+  const s=seccionColor(ultimoTh);const acc=p.querySelector(':scope > .ciw-filtro-acciones, :scope > .mfilt-foot');if(acc)acc.before(s);else p.append(s);
+}
+if(typeof document!=='undefined'){
+  document.addEventListener('click',e=>{const th=e.target.closest?.('th');if(!th||!e.target.closest('button'))return;ultimoTh=th;requestAnimationFrame(()=>requestAnimationFrame(engancharColor));},true);
+  const pintarTodo=()=>document.querySelectorAll('table').forEach(pintarColores);
+  const iniciarColores=()=>{pintarTodo();let raf=0;new MutationObserver(ms=>{if(raf)return;if(!ms.some(m=>[...m.addedNodes].some(n=>n.nodeType===1&&(n.tagName==='TABLE'||n.tagName==='TR'||n.tagName==='THEAD'||n.querySelector?.('table')))))return;raf=requestAnimationFrame(()=>{raf=0;pintarTodo();});}).observe(document.body,{childList:true,subtree:true});};
+  if(typeof MutationObserver!=='undefined'){if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',iniciarColores,{once:true});else iniciarColores();}
+}

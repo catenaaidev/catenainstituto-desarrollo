@@ -18,3 +18,12 @@ th .ciw-filtro-col.ciw-filtro-activo{color:#fff;background:#8d1c43;border-color:
 .ciw-filtro-orden,.mfilt-orden{display:flex;flex-direction:column;gap:4px;margin-bottom:6px}.mfilt-orden button{font:inherit;text-align:left;padding:6px 8px;border:1px solid #d3dae4;border-radius:4px;background:#fff;color:#172033;cursor:pointer}.ciw-filtro-orden button{text-align:left}.ciw-filtro-col[data-orden=asc]:after{content:'↑ ▾'}.ciw-filtro-col[data-orden=desc]:after{content:'↓ ▾'}.ciw-filtro-col[data-orden=asc],.ciw-filtro-col[data-orden=desc]{width:auto;min-width:23px}.ciw-filtro-menu{max-height:min(590px,calc(100dvh - 16px))}.ciw-filtro-opciones{min-height:60px}.mfilt-panel.mfilt-anclado{max-height:calc(100dvh - 12px);overflow:auto}.mfilt-foot{gap:7px;flex-wrap:wrap}.mfilt-foot button:disabled{opacity:.5;cursor:not-allowed}
 
 .ciw-filtro-menu button[hidden],.ord-emb-opt[hidden],#limpiarFiltrosInvColumnas[hidden]{display:none!important}.ord-emb-panel .ciw-filtro-orden button,.ord-emb-panel .ciw-filtro-acciones button{font:inherit;background:white;border:1px solid #cbd5e1;border-radius:4px;color:#172033;padding:6px 8px;cursor:pointer}.ord-emb-panel .ciw-filtro-acciones button:disabled{opacity:.5}.ord-emb-adicional{margin-top:10px;border-top:1px solid #d3dae4;padding-top:8px}.ord-emb-panel{max-height:calc(100dvh - 16px);overflow:auto}.ord-emb-panel .ciw-filtro-acciones{margin-top:7px}#limpiarFiltrosInvColumnas{margin:5px 0;padding:5px 10px}
+
+/* Colores por columna (preferencia de cada persona) */
+.ciw-color-col{display:flex;flex-wrap:wrap;align-items:center;gap:6px;border-top:1px solid #e2e8f0;padding-top:8px;margin-top:4px;font:12px system-ui,sans-serif;color:#526174}
+.ciw-color-col>span{flex-basis:100%;font-weight:600}
+.ciw-color-col button{width:26px;height:26px;min-width:26px;border-radius:50%;border:1px solid #94a3b8;padding:0;cursor:pointer}
+.ciw-color-col button[aria-pressed=true]{outline:3px solid #8d1c43;outline-offset:1px}
+.ciw-color-col .ciw-color-sin{width:auto;border-radius:5px;padding:4px 8px;background:#fff;color:#1e293b}
+@media(pointer:coarse){.ciw-color-col button{width:34px;height:34px}}
+@media print{.ciw-color-col{display:none!important}}
