@@ -74,3 +74,16 @@ describe('números de lote elegidos por la persona', () => {
     expect((await pedir('/ordenes-molienda/' + c3.body.id + '/generar-lotes', { version: 1 })).body.error).toMatch(/ya existe/);
   });
 });
+
+describe('la orden guarda el formulario oficial y el lote de cada fila', () => {
+  it('formulario y lotes_fila vuelven tal cual; celdas raras se descartan', async () => {
+    const c = await pedir('/ordenes-molienda', { numero: 'F1', campania: 2026, variedad: 'Malbec' });
+    expect(c.status).toBe(201);
+    const u = await pedir('/ordenes-molienda/' + c.body.id, { numero: 'F1', campania: 2026, variedad: 'Malbec', version: 1, tipo: 'flujo-tinto-v1',
+      formulario: { B11: 'T 205', C11: 'CS NI', J11: true, 'x<y': 'malo' }, lotes_fila: ['26880'], descargas: [{ destino: 'T 205', lote: '26880', parcela: 'CS NI' }] });
+    expect(u.status).toBe(200);
+    const o = (await pedir('/ordenes-molienda/' + c.body.id)).body;
+    expect(o).toMatchObject({ tipo: 'flujo-tinto-v1', formulario: { B11: 'T 205', C11: 'CS NI', J11: true }, lotes_fila: ['26880'] });
+    expect(o.formulario['x<y']).toBeUndefined();
+  });
+});

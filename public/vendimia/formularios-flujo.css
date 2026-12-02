@@ -52,3 +52,7 @@
 @media(max-width:520px){.om-camion-fila{grid-template-columns:1fr}}
 .om-camion-fila>.om-ok{flex-direction:row;justify-self:start;align-self:end;width:auto;height:auto}
 .om-check{flex-direction:row;align-self:end;justify-self:start;width:auto}
+.om-tipo{max-width:220px}.om-ayuda{margin:0}
+.om-lote-campo input{font-weight:700;color:var(--accent,#8d1c43)}
+#orden-molienda-cuerpo .v8-form{padding:0}
+.om-resumen[data-error=true]{color:#b3261e}

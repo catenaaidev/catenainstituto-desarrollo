@@ -17,6 +17,14 @@ const parse = (s: unknown, d: unknown) => { try { return JSON.parse(String(s)); 
 /** Columnas de una descarga (las mismas del Excel de la OT de molienda). */
 export const CAMPOS_DESCARGA = ['camion', 'destino', 'lote', 'parcela', 'pesada', 'kg', 'bins_racimo', 'bins_descobajado', 'estrujado', 'so2', 'observaciones'] as const;
 export const CAMPOS_ORDEN = CAMPOS_ID.filter(k => k !== 'lote_sistema');
+export const TIPOS_FORMULARIO = ['flujo-tinto-v1', 'flujo-blanco-v1'];
+/** Los valores del formulario oficial (celda -> valor) y los N.º de lote por fila de distribución. */
+function limpiarFormulario(v: unknown): Fila {
+  if (!esObj(v)) return {};
+  return Object.fromEntries(Object.entries(v).filter(([k]) => /^[A-Z]{1,3}\d{1,3}$/.test(k)).slice(0, 400)
+    .map(([k, x]) => [k, typeof x === 'boolean' ? x : txt(x, 500)]));
+}
+const limpiarLotesFila = (v: unknown) => (Array.isArray(v) ? v.slice(0, 30).map(x => txt(x, 5)) : []);
 const OPCIONES: Record<string, string[]> = { organico_convencional: ['Orgánico', 'Convencional'], origen: ['Uva', 'Vino'] };
 
 export function limpiarDescargas(v: unknown): Fila[] {
@@ -61,7 +69,7 @@ export function agruparPorDestino(descargas: Fila[]): { grupos: { destino: strin
 const salida = (f: Fila): Fila => {
   const datos = parse(f.datos, {});
   return { id: f.id, numero: f.numero, campania: f.campania, version: f.version, autor: f.autor, creado: f.creado, actualizado: f.actualizado,
-    ...Object.fromEntries(CAMPOS_ORDEN.map(k => [k, datos[k] ?? ''])), descargas: Array.isArray(datos.descargas) ? datos.descargas : [], lotes: parse(f.lotes, []) };
+    ...Object.fromEntries(CAMPOS_ORDEN.map(k => [k, datos[k] ?? ''])), tipo: datos.tipo ?? '', formulario: datos.formulario ?? {}, lotes_fila: datos.lotes_fila ?? [], descargas: Array.isArray(datos.descargas) ? datos.descargas : [], lotes: parse(f.lotes, []) };
 };
 
 export async function rutasMolienda(req: Request, env: Env, ctx: ExecutionContext, sub: string): Promise<Response | null> {
@@ -161,7 +169,8 @@ export async function rutasMolienda(req: Request, env: Env, ctx: ExecutionContex
     const numero = txt(b.numero, 30), campania = Number(b.campania);
     if (!numero) return r(400, { error: 'Indicá el número de orden de molienda.' });
     if (!Number.isInteger(campania) || campania < 2000 || campania > 2099) return r(400, { error: 'Campaña inválida.' });
-    const datos: Fila = { ...Object.fromEntries(CAMPOS_ORDEN.map(k => [k, txt(b[k], 160)])), descargas: limpiarDescargas(b.descargas) };
+    const datos: Fila = { ...Object.fromEntries(CAMPOS_ORDEN.map(k => [k, txt(b[k], 160)])), descargas: limpiarDescargas(b.descargas),
+      tipo: TIPOS_FORMULARIO.includes(txt(b.tipo)) ? txt(b.tipo) : '', formulario: limpiarFormulario(b.formulario), lotes_fila: limpiarLotesFila(b.lotes_fila) };
     for (const [k, ops] of Object.entries(OPCIONES)) if (datos[k] && !ops.includes(String(datos[k]))) return r(400, { error: `${k === 'origen' ? 'ORIGEN' : 'ORGÁNICO / CONVENCIONAL'} admite ${ops.join(' o ')}.` });
     const ag = agruparPorDestino(datos.descargas as Fila[]);
     if (ag.error) return r(400, { error: ag.error });
