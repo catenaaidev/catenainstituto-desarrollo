@@ -6121,6 +6121,7 @@ async function escGuardar() {
     escRecordarPendiente(orden, null);   // hasta que el servidor la confirme
     escMostrarResumen(orden);
     escAvisarAuto(auto);
+    escAvisarLotes(orden);
     escLimpiarSesion();
     escDibujarHistorial();
   } finally {
@@ -6605,6 +6606,29 @@ function escAutoAplicar(o) {
   reindexar();
   if (typeof refrescarListaInv === 'function') refrescarListaInv();
   return hecho;
+}
+// Los litros entre vasijas los mueve Lotes al confirmar la OT (y ahí lee estos
+// escaneos). Acá solo se detecta si quedó algo sin sincronizar y se lleva al lugar.
+async function escAvisarLotes(o) {
+  if (!o || !o.ot || soloLectura) return;
+  let r;
+  try {
+    const res = await fetch('/lotes/api/ot-estado?ot=' + encodeURIComponent(o.ot), { cache: 'no-store' });
+    if (!res.ok) return;   // sin rol en Lotes o sin red: no se molesta al operario
+    r = await res.json();
+  } catch (e) { return; }
+  if (!r || !r.encontrada) {
+    dlgAvisar('La OT ' + o.ot + ' no figura en Lotes: los barriles se actualizaron, pero los litros del lote no se mueven hasta que exista la OT.', { tipo: 'mal' });
+    return;
+  }
+  if (!r.pendiente) {
+    if (!o.marcas || typeof o.marcas !== 'object') o.marcas = {};
+    if (!o.marcas.lotes) { o.marcas.lotes = true; guardar(); escDibujarHistorial(); }
+    return;
+  }
+  const det = (r.lotes || []).map(l => l.lote + (l.litros_previstos ? ' (' + l.litros_previstos + ' L)' : '') + (l.destino ? ' → ' + l.destino : '')).join(', ');
+  if (await dlgConfirmar({ titulo: 'Falta confirmar en Lotes', texto: 'La OT ' + r.ot + ' está pendiente en Lotes' + (det ? ': ' + det : '') + '.\n\nAl confirmarla ahí se mueven los litros entre vasijas, con los barriles que escaneaste.', si: 'Confirmar en Lotes', no: 'Después' }))
+    location.href = '/lotes/?orden=' + encodeURIComponent(r.id);
 }
 function escAvisarAuto(plan) {
   if (!plan) return;

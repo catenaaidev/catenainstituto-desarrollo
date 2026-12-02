@@ -18,6 +18,7 @@
 import { identidad, puedeEscribir } from '../auth';
 import { historialUsos, registrarUso } from './usos-inventario';
 import { json } from '../respuestas';
+import { claveOT } from '../lotes/motores/barriles-lote';
 import { escribir, leer, snapshotBarriles, type Documento } from './rutas';
 
 export type EstadoBarrica = 'LLENO' | 'MERMO' | 'VACIO';
@@ -151,6 +152,20 @@ export function aplicarCambiosInventario(
  * Lo llama la confirmación de la OT después de guardar Lotes. El permiso de
  * escritura en Lotes ya lo verificó el llamador; acá se exige también el de Barriles.
  */
+/** Marca "Lotes" en las órdenes escaneadas de esa OT. Devuelve cuántas cambió. */
+export function marcarLotesEnEscaneos(estado: Record<string, unknown>, otN: string): number {
+  const clave = claveOT(otN);
+  if (!clave || !Array.isArray(estado.escaneos)) return 0;
+  let n = 0;
+  for (const e of estado.escaneos as Record<string, unknown>[]) {
+    if (!e || typeof e !== 'object' || claveOT(e.ot) !== clave) continue;
+    const m = (e.marcas && typeof e.marcas === 'object' ? e.marcas : (e.marcas = {})) as Record<string, unknown>;
+    if (m.lotes === true) continue;
+    m.lotes = true; n++;
+  }
+  return n;
+}
+
 export async function postOtBarricas(
   req: Request,
   env: Env,
@@ -191,7 +206,8 @@ export async function postOtBarricas(
     const estado = structuredClone(doc.estado);
     const inventario = estado.inventario as unknown[];
     const r = aplicarCambiosInventario(inventario, cambios, autor, Date.now(), historialUsos(estado.escaneos));
-    if (!r.aplicadas.length) return json(200, { ...r, version: doc.version });
+    const marcadas = marcarLotesEnEscaneos(estado, otN);
+    if (!r.aplicadas.length && !marcadas) return json(200, { ...r, version: doc.version });
 
     const nuevo: Documento = { version: doc.version + 1, estado };
     if (!(await escribir(env, nuevo, idB!.email, doc.version))) continue; // otro escribió en el medio

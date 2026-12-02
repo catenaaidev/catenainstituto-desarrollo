@@ -17,7 +17,7 @@ import { armarOrden } from './motores/correccion';
 import { validarOrdenesEjecutadas, reversionesAplicadas, sellarReversiones } from './motores/proteccion-ot';
 import { validarTechoSo2, sellosExcepcionesSo2 } from './motores/techo-so2';
 import { ETAPAS, etapasSugeridas } from './motores/etapas';
-import { barrilesDeLotes, barrilesPorNum, escaneosDeOT } from './motores/barriles-lote';
+import { barrilesDeLotes, barrilesPorNum, escaneosDeOT, estadoOTEnLotes } from './motores/barriles-lote';
 import { postOtBarricas } from '../barriles/desde-ot';
 import { leerAnios, enAnios, recortarPorAnios, anioDeLote } from './motores/anios';
 
@@ -370,6 +370,15 @@ export async function rutasLotes(
       if (e instanceof MapaNoDisponible) return json(503, { error: e.message });
       throw e;
     }
+  }
+
+  // ---------- GET /ot-estado?ot=957 ----------
+  // Lo pregunta Barriles al guardar una orden escaneada: si la OT está pendiente
+  // en Lotes, ofrece confirmarla ahí (es lo que mueve los litros entre vasijas).
+  if (ruta === '/ot-estado' && req.method === 'GET') {
+    const ot = (new URL(req.url).searchParams.get('ot') ?? '').trim();
+    if (!ot) return json(400, { error: 'falta el parámetro ot' });
+    return json(200, estadoOTEnLotes(await leerDocumento(env), ot));
   }
 
   // ---------- POST /ot-barricas  { ot_n, cambios } ----------

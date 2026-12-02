@@ -116,6 +116,19 @@ export function claveOT(ot: unknown): string {
   return s.replace(/^0+(?=\d)/, '');
 }
 
+/** La OT en Lotes, buscada por número sin importar cómo se escribió (claveOT). */
+export function estadoOTEnLotes(datos: Record<string, unknown>, ot: unknown) {
+  const clave = claveOT(ot);
+  const lista = filasDe((datos ?? {}).ordenes_trabajo).filter((o) => clave && claveOT(o.ot) === clave);
+  if (!lista.length) return { encontrada: false as const };
+  const o = lista.find((x) => txt(x.estado) !== 'ejecutada' && txt(x.estado) !== 'anulada') ?? lista[lista.length - 1];
+  const pendiente = !['ejecutada', 'anulada', 'confirmada'].includes(txt(o.estado)) && !txt(o.confirmada_el) && !txt(o.confirmada_por);
+  return {
+    encontrada: true as const, pendiente, id: txt(o.id), ot: txt(o.ot), estado: txt(o.estado) || 'emitida', plantilla: txt(o.plantilla),
+    lotes: filasDe(o.lotes).slice(0, 20).map((l) => ({ lote: txt(l.lote), litros_previstos: numero(l.litros_previstos), destino: txt(l.destino) })),
+  };
+}
+
 /**
  * Los escaneos del Mapa de esa OT, en orden de fecha, con la capacidad de cada
  * barril segun el inventario. Es la fuente para saber que se vacio y que se
